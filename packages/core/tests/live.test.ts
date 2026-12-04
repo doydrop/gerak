@@ -500,3 +500,72 @@ describe("buildPack (stub client)", () => {
     assert.equal(computeCauseLabel(p), "News");
   });
 });
+
+// ------------------------------------------------- writer citations (regression)
+// Live run 4 Dec 2026: the writer printed [4][5] and [6] on an unlisted-token
+// pack whose sources[] only had [1]-[4] — dangling citations. Citations must
+// be looked up from the pack's own sources, never hardcoded.
+
+function liveStylePack(): EvidencePack {
+  const p = basePack();
+  p.fixture = false;
+  p.event.symbol = "JESUS";
+  p.event.triggerChangePct = 2402.2;
+  p.event.changesPct = { h1: 2402.2, h24: 3100 };
+  p.liquidity = { reserveUsd: 45_000, volumeUsdH24: 729_000, volumeUsdH1: 120_000, txnsH1: { buys: 90, sells: 40 } };
+  p.security.holders = { count: 1200, top10Pct: 29.2 };
+  p.categoryCg = null;
+  p.sources = [
+    { n: 1, method: "GET", path: "/onchain/networks/solana/tokens/4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump?include=top_pools", fetchedAtWib: "2026-12-04T13:40:39+07:00" },
+    { n: 2, method: "GET", path: "/onchain/networks/solana/tokens/4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump/info", fetchedAtWib: "2026-12-04T13:40:39+07:00" },
+    { n: 3, method: "GET", path: "/onchain/networks/solana/tokens/4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump/pools", fetchedAtWib: "2026-12-04T13:40:40+07:00" },
+    { n: 4, method: "GET", path: "/onchain/simple/networks/solana/token_price/4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump?include_24hr_price_change=true", fetchedAtWib: "2026-12-04T13:40:53+07:00" },
+  ];
+  return p;
+}
+
+function citedNumbers(text: string): number[] {
+  return [...text.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+}
+
+describe("writer citations", () => {
+  it("every [n] in a live-style unlisted brief exists in sources[]", () => {
+    const b = renderBriefTemplate(liveStylePack());
+    const known = new Set(b.sources.map((s) => s.n));
+    const text = [b.priceLine, ...b.bullets].join("\n");
+    const cited = citedNumbers(text);
+    assert.ok(cited.length > 0, "brief should cite sources");
+    for (const n of cited) assert.ok(known.has(n), `[${n}] is cited but not in sources[]`);
+  });
+
+  it("unlisted token: insights/news cites the info call, not the price call", () => {
+    const b = renderBriefTemplate(liveStylePack());
+    const insights = b.bullets.find((l) => l.startsWith("Insights / news")) ?? "";
+    assert.match(insights, /\(no CoinGecko listing\)/);
+    assert.ok(insights.includes("[2]"), "should cite the info call [2]");
+    assert.ok(!insights.includes("[4]"), "must not cite token_price [4] as insights");
+    assert.ok(!insights.includes("[5]"), "must not cite a missing [5]");
+    const safety = b.bullets.find((l) => l.startsWith("Safety")) ?? "";
+    assert.ok(safety.includes("[2]"), "safety facts come from the info call");
+    assert.ok(!safety.includes("[6]"), "must not cite a missing [6]");
+  });
+
+  it("whale-thin label states which trigger fired", () => {
+    const b = renderBriefTemplate(liveStylePack());
+    assert.equal(b.label, "Whale-thin liquidity");
+    const safety = b.bullets.find((l) => l.startsWith("Safety")) ?? "";
+    assert.match(safety, /Thin liquidity: reserve \$45k\./);
+    assert.equal(numberGuard(b.bullets.join("\n"), liveStylePack()).ok, true);
+  });
+
+  it("fixture briefs keep their original citations [1][2][3][4][5][6]", () => {
+    const pack = loadPack(resolve("fixtures", "pixel.json"));
+    const b = renderBriefTemplate(pack);
+    const text = [b.priceLine, ...b.bullets].join("\n");
+    assert.ok(b.priceLine.includes("[1]"));
+    assert.ok(text.includes("[2]") && text.includes("[3]"));
+    assert.ok(text.includes("[4][5]"), "insights/news keeps [4][5] on fixtures");
+    assert.ok(text.includes("[6]"), "safety keeps [6] on fixtures");
+    assert.equal(numberGuard(text, pack).ok, true);
+  });
+});

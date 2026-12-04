@@ -296,14 +296,52 @@ export function renderBriefTemplate(pack: EvidencePack): Brief {
     .filter(Boolean)
     .join(" · ") + ".";
 
+  // Citations come from the pack's own sources[] — never hardcoded. Live packs
+  // record calls in call order, which differs from the fixture order, so a
+  // fixed [1]..[6] would point at the wrong call (or at nothing). Every [n]
+  // printed here must exist in pack.sources.
+  const cite = (pred: (p: string) => boolean): number | null => {
+    const s = pack.sources.find((x) => pred(x.path));
+    return s ? s.n : null;
+  };
+  const ref = (n: number | null): string => (n === null ? "" : ` [${n}]`);
+  const priceN = cite((p) => /^\/onchain\/networks\/solana\/tokens\/[^/?]+(\?|$)/.test(p));
+  const infoN = cite((p) => p.endsWith("/info"));
+  const poolsN = cite((p) => p.endsWith("/pools") || p.includes("/new_pools"));
+  const insightsN = cite((p) => p.startsWith("/insights"));
+  const newsN = cite((p) => p.startsWith("/news"));
+  const catsN = cite((p) => p.startsWith("/coins/categories"));
+  const coinN = cite((p) => /^\/coins\/[^/?]+(\?|$)/.test(p));
+
+  const catRef = cat && cat.name ? (catsN ?? coinN ?? infoN) : infoN;
+  const newsRefs = [insightsN, newsN].filter((n): n is number => n !== null);
+  const newsText =
+    newsRefs.length > 0 ? newsLine : `${newsLine} (no CoinGecko listing)`;
+  const newsCite =
+    newsRefs.length > 0 ? newsRefs.map((n) => `[${n}]`).join("") : ref(infoN);
+
+  // When the label is Whale-thin liquidity, state which trigger fired —
+  // otherwise the label is just an assertion.
+  let thinLine = "";
+  if (label === "Whale-thin liquidity") {
+    const liq = pack.liquidity;
+    const top10 = pack.security.holders?.top10Pct;
+    if (liq.reserveUsd < CAUSE_THRESHOLDS.thinReserveUsd)
+      thinLine = ` Thin liquidity: reserve ${fmtUsd(liq.reserveUsd)}.`;
+    else if (top10 !== null && top10 !== undefined && top10 >= CAUSE_THRESHOLDS.top10Pct)
+      thinLine = ` Thin liquidity: top-10 holders ${top10.toFixed(1)}%.`;
+    else if (liq.volumeUsdH1 !== undefined)
+      thinLine = ` Thin liquidity: 1h volume ${fmtUsd(liq.volumeUsdH1)} exceeds reserve, one-sided flow.`;
+  }
+
   const bullets: string[] = [];
   if (confidence === "Low") bullets.push("Limited supporting data.");
-  bullets.push(`Category — ${catLine} [2]`);
-  bullets.push(`New pool — ${poolLine} [3]`);
-  bullets.push(`Insights / news — ${newsLine} [4][5]`);
-  bullets.push(`Safety — ${safetyLine} [6]`);
+  bullets.push(`Category — ${catLine}${ref(catRef)}`);
+  bullets.push(`New pool — ${poolLine}${ref(poolsN)}`);
+  bullets.push(`Insights / news — ${newsText} ${newsCite}`);
+  bullets.push(`Safety — ${safetyLine}${thinLine}${ref(infoN)}`);
 
-  const priceLine = `${fmtUsd(e.priceUsd)} · ${e.pair} · ${e.dex} [1]. Official label: ${label}.`;
+  const priceLine = `${fmtUsd(e.priceUsd)} · ${e.pair} · ${e.dex}${ref(priceN)}. Official label: ${label}.`;
 
   const xDraft =
     `${e.symbol} ${chg} (${win}) on Solana. ${label}. ` +
