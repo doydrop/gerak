@@ -7,6 +7,7 @@ import {
   packCircles,
   packBubbles,
   diameterFor,
+  captionHalfWidth,
   fillAlpha,
   bubbleColors,
   logoSizeFor,
@@ -19,6 +20,7 @@ import {
   STAGE_W,
   STAGE_H,
   TINY_MAX_D,
+  CAPTION_PX,
   BUBBLE_GAP_PX,
   TIP_W,
   TIP_H,
@@ -376,5 +378,101 @@ describe("layoutPads (live mode grid)", () => {
       assert.deepEqual(pads.map((p) => p.name), names);
       checkPads(pads);
     }
+  });
+});
+
+describe("live map layout fixes (15:03 WIB screenshot)", () => {
+  // The live Map showed two empty pads (Onchain, unlisted + Solana
+  // Ecosystem) and the SINGULARITY caption hanging past the AI pad's left
+  // edge. Root causes: diameterFor returned NaN for a missing volume, a
+  // $20M-volume token was bigger than its 261px live pad at every scale,
+  // and the packer never reserved the caption's width.
+  const livePad = { x: 12, y: 332, w: 261.5, h: 308 }; // one cell of the 4x2 live grid
+
+  it("diameterFor: a missing/invalid volume renders at the minimum, never NaN", () => {
+    for (const v of [undefined, null, Number.NaN, -5, 0]) {
+      assert.equal(diameterFor(v as number), 28, `volume ${String(v)}`);
+    }
+    assert.ok(diameterFor(1_800_000) > 200);
+  });
+
+  it("packBubbles: a $20M-volume token is capped to its pad, the group still renders", () => {
+    const tiles = [
+      { symbol: "WHALE", volumeUsdH24: 20_000_000 },
+      { symbol: "A", volumeUsdH24: 100_000 },
+      { symbol: "B", volumeUsdH24: 80_000 },
+    ];
+    const out = packBubbles(tiles, livePad);
+    assert.ok(out, "must not return null");
+    assert.equal(out.length, 3);
+    assert.ok(out[0].d <= livePad.w + 1e-6, `huge bubble capped to the pad (d=${out[0].d})`);
+    noOverlaps(out.map((b) => ({ x: b.x, y: b.y, r: b.d / 2 })));
+  });
+
+  it("packBubbles: a tile with no volume does not blank its group", () => {
+    const tiles = [
+      { symbol: "NOVOL", volumeUsdH24: undefined },
+      { symbol: "A", volumeUsdH24: 100_000 },
+      { symbol: "B", volumeUsdH24: 80_000 },
+    ];
+    const out = packBubbles(tiles, livePad);
+    assert.ok(out, "must not return null");
+    assert.equal(out[0].d, 28);
+    assert.ok(out[0].tiny);
+  });
+
+  it("packBubbles: a dense group (20 / 50 tiles) still packs in a live pad", () => {
+    for (const n of [20, 50]) {
+      const tiles = Array.from({ length: n }, (_, i) => ({
+        symbol: `T${i + 1}`,
+        volumeUsdH24: 25_000 + (i % 10) * 12_000,
+      }));
+      const out = packBubbles(tiles, livePad);
+      assert.ok(out, `${n} tiles must pack`);
+      assert.equal(out.length, n);
+    }
+  });
+
+  it("captions stay inside the pad — the SINGULARITY case (ALCH + SINGULARITY + TAI)", () => {
+    const tiles = [
+      { symbol: "ALCH", volumeUsdH24: 1_250_000 },
+      { symbol: "SINGULARITY", volumeUsdH24: 45_000 },
+      { symbol: "TAI", volumeUsdH24: 30_000 },
+    ];
+    const out = packBubbles(tiles, livePad);
+    assert.ok(out, "must pack");
+    for (const [i, b] of out.entries()) {
+      if (!b.tiny) continue;
+      const half = b.capHalf ?? captionHalfWidth(tiles[i].symbol);
+      assert.ok(b.x - half >= livePad.x - 1e-6, `${tiles[i].symbol} caption past the pad's left edge`);
+      assert.ok(b.x + half <= livePad.x + livePad.w + 1e-6, `${tiles[i].symbol} caption past the pad's right edge`);
+      assert.ok(
+        b.y + b.d / 2 + 5 + CAPTION_PX <= livePad.y + livePad.h + 1e-6,
+        `${tiles[i].symbol} caption past the pad's bottom edge`,
+      );
+    }
+    // The caption half-width itself: SINGULARITY (11 chars) is wider than
+    // the old fixed 30px label rect.
+    assert.ok(captionHalfWidth("SINGULARITY") > 30);
+    assert.equal(captionHalfWidth("TAI"), 25);
+  });
+
+  it("labelRect uses the real caption width for tiny bubbles", () => {
+    const r = labelRect({ x: 100, y: 100, d: 38, tiny: true, capHalf: 46.5 });
+    assert.equal(r.x, 53.5);
+    assert.equal(r.w, 93);
+    assert.equal(r.h, CAPTION_PX);
+  });
+
+  it("formatters never throw on a missing value — one bad tile must not blank the map", () => {
+    // The tooltip calls fmtUsd on the raw JSON volume; a null volume used
+    // to throw here, abort render(), and show "Map failed to load" with
+    // all eight pads empty.
+    for (const v of [undefined, null, Number.NaN]) {
+      assert.equal(fmtUsd(v as number), "$0", `fmtUsd(${String(v)})`);
+      assert.equal(fmtPrice(v as number), "$0", `fmtPrice(${String(v)})`);
+    }
+    assert.equal(fmtUsd(2_100_000), "$2.1M");
+    assert.equal(fmtPrice(0.0003782524042), "$0.0003783");
   });
 });

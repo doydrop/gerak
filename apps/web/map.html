@@ -287,10 +287,29 @@ function render(data) {
   }
   stage.style.height = stageH + "px";
 
-  // Pack every group first — tooltip placement needs all positions.
+  // Pass 1: pack every group against its pad. A group that cannot pack
+  // must not leave an empty pad on screen — it is dropped, and in live
+  // mode the layout is recomputed without it so the remaining pads fill
+  // the stage. (The packer caps diameters and never returns NaN, so a
+  // drop should not happen — this is the safety net, not the fix.)
+  let shown = groups.map((g, gi) => ({
+    group: g,
+    pad: pads[gi],
+    placed: packBubbles(g.tiles ?? [], pads[gi]),
+  }));
+  if (live && shown.some((s) => !s.placed)) {
+    const kept = shown.filter((s) => s.placed);
+    const fresh = layoutPads(kept.map((s) => s.group.name), STAGE_W, STAGE_H);
+    shown = kept
+      .map((s, i) => ({ ...s, pad: fresh[i], placed: packBubbles(s.group.tiles ?? [], fresh[i]) }))
+      .filter((s) => s.placed);
+  }
+  shown = shown.filter((s) => s.placed);
+
+  // Pass 2: draw the pads, then the bubbles (tooltip placement needs all
+  // positions first).
   const allPlaced = [];
-  groups.forEach((g, gi) => {
-    const pad = pads[gi];
+  for (const { group: g, pad, placed } of shown) {
     const padEl = document.createElement("div");
     padEl.className = "grp" + (g.name === "Solana Meme" ? " meme" : "");
     padEl.style.left = pad.x + "px";
@@ -310,10 +329,8 @@ function render(data) {
     gl.append(name, sector);
     padEl.appendChild(gl);
     stage.appendChild(padEl);
-    const placed = packBubbles(g.tiles ?? [], pad);
-    if (!placed) return;
     g.tiles.forEach((t, i) => allPlaced.push({ tile: t, pos: placed[i] }));
-  });
+  }
   for (const item of allPlaced) {
     const others = allPlaced.filter((x) => x !== item).map((x) => x.pos);
     const tipPos = placeTooltip(item.pos, others, { w: STAGE_W, h: stageH });

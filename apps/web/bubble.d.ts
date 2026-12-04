@@ -19,7 +19,8 @@ export const STAGE_W: number;
 export const STAGE_H: number;
 
 export function padRect(name: string, extraIndex?: number): PadRect;
-export function diameterFor(volumeUsdH24: number): number;
+export function diameterFor(volumeUsdH24: number | null | undefined): number;
+export function captionHalfWidth(symbol: string | null | undefined): number;
 export function fillAlpha(changePct: number): number;
 export function bubbleColors(changePct: number): { fill: string; border: string; up: boolean };
 export function logoSizeFor(d: number): number;
@@ -31,6 +32,7 @@ export function fmtPrice(n: number): string;
 export interface PackItem {
   r: number;
   extraBottom?: number;
+  extraSide?: number;
 }
 
 export interface PlacedCircle {
@@ -38,6 +40,7 @@ export interface PlacedCircle {
   y: number;
   r: number;
   extraBottom?: number;
+  extraSide?: number;
 }
 
 export function edgeGap(a: PlacedCircle, b: PlacedCircle): number;
@@ -56,6 +59,7 @@ export interface PlacedBubble {
   y: number;
   d: number;
   tiny: boolean;
+  capHalf?: number;
 }
 
 export function logoRect(b: PlacedBubble): Rect;
@@ -68,7 +72,8 @@ export function placeTooltip(
 export function layoutPads(groupNames: string[], stageW: number, stageH: number): (PadRect & { name: string })[];
 
 export interface BubbleTile {
-  volumeUsdH24: number;
+  volumeUsdH24: number | null | undefined;
+  symbol?: string;
 }
 
 export function packBubbles(tiles: BubbleTile[], pad: PadRect): PlacedBubble[] | null;

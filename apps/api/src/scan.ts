@@ -143,7 +143,8 @@ async function main(): Promise<void> {
   result.briefs.forEach((b, i) => printBrief(i, b));
   console.log("");
   console.log(`Pack JSON saved to data/packs/ (${result.files.length} files).`);
-  console.log(`${result.briefs.length} new briefs. No transactions, no signing.`);
+  const n = result.briefs.length;
+  console.log(`${n} new brief${n === 1 ? "" : "s"}. No transactions, no signing.`);
 }
 
 main().catch((err: unknown) => {
