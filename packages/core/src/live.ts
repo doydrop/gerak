@@ -11,6 +11,7 @@ import {
   type Brief,
   type TriggerWindow,
   type SourceRef,
+  type CauseLabel,
   FLOORS,
   SIZE_RULES,
   DEDUP_MINUTES,
@@ -19,6 +20,7 @@ import {
   CAUSE_THRESHOLDS,
   passesLiquidityFloor,
   triggerWindow,
+  computeCauseLabel,
   renderBriefTemplate,
   fmtPrice,
 } from "./index.js";
@@ -627,7 +629,7 @@ export function saveDedupState(path: string, state: DedupState): void {
   writeFileSync(path, JSON.stringify(state, null, 2) + "\n", "utf-8");
 }
 
-/** Same mint is not briefed again within 120 min, unless it moved ≥10%. */
+/** Same mint is not briefed again within 60 min, unless it moved ≥20%. */
 export function isDueForRebrief(
   state: DedupState,
   mint: string,
@@ -675,6 +677,52 @@ export interface ScanResult {
   packs: EvidencePack[];
   files: string[];
   liveCalls: number;
+  /** Every size-passed candidate, packed or not — the live Map's bubbles. */
+  mapCandidates: MapCandidate[];
+  /** CoinGecko category name -> 24h market-cap change % (null when unknown). */
+  categoryChanges: Record<string, number | null>;
+}
+
+/** One bubble on the live Map: a size-passed mover, with a pack when built. */
+export interface MapCandidate {
+  mint: string;
+  symbol: string;
+  changePct: number;
+  window: TriggerWindow;
+  priceUsd: number;
+  volumeUsdH24: number;
+  logoUrl: string | null;
+  categoryName: string;
+  label: CauseLabel;
+  hasPack: boolean;
+}
+
+/** MapCandidate rows from the size-passed candidates. A packed candidate
+ * takes its window/change/label/logo from the pack (the authoritative
+ * brief); an unpacked one keeps its discovery values and label Unknown. */
+export function toMapCandidates(sized: Candidate[], packs: EvidencePack[]): MapCandidate[] {
+  const packByMint = new Map(packs.map((p) => [p.event.mint, p]));
+  return sized.map((c) => {
+    const pack = packByMint.get(c.mint);
+    const stub = { event: { changesPct: c.changesPct } } as unknown as EvidencePack;
+    const win = pack?.event.triggerWindow ?? triggerWindow(stub) ?? "1h";
+    const changePct =
+      pack?.event.triggerChangePct ??
+      (win === "1h" ? c.changesPct.h1 : win === "6h" ? c.changesPct.h6 : c.changesPct.h24) ??
+      0;
+    return {
+      mint: c.mint,
+      symbol: c.symbol,
+      changePct,
+      window: win,
+      priceUsd: pack?.event.priceUsd ?? c.priceUsd,
+      volumeUsdH24: pack?.liquidity.volumeUsdH24 ?? c.volumeUsdH24,
+      logoUrl: pack?.logoUrl ?? c.coinImage ?? null,
+      categoryName: pack?.categoryCg?.name ?? c.coinCategories?.[0] ?? "Onchain, unlisted",
+      label: pack ? computeCauseLabel(pack) : "Unknown",
+      hasPack: pack !== undefined,
+    };
+  });
 }
 
 export interface RunLiveScanOpts {
@@ -752,6 +800,30 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
       packs,
       files,
       liveCalls: client.liveCalls,
+      // Manual explain has no discovery universe — the map shows just this pack.
+      mapCandidates:
+        packs.length > 0
+          ? toMapCandidates(
+              [
+                {
+                  mint,
+                  symbol: packs[0].event.symbol,
+                  name: packs[0].event.name,
+                  dex: packs[0].event.dex,
+                  pair: packs[0].event.pair,
+                  poolAddress: packs[0].event.topPoolAddress,
+                  priceUsd: packs[0].event.priceUsd,
+                  changesPct: packs[0].event.changesPct,
+                  reserveUsd: packs[0].liquidity.reserveUsd,
+                  volumeUsdH24: packs[0].liquidity.volumeUsdH24,
+                  poolCreatedAt: null,
+                  source: "trending",
+                },
+              ],
+              packs,
+            )
+          : [],
+      categoryChanges: {},
     };
   }
 
@@ -825,6 +897,19 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
   }
   saveDedupState(opts.statePath, state);
 
+  // Sector % values for the live Map — one call per scan, never per
+  // candidate. A failure just means no sector numbers on the pads.
+  const categoryChanges: Record<string, number | null> = {};
+  try {
+    const cats = await client.get<{ id: string; name: string; market_cap_change_24h: number | null }[]>(
+      "/coins/categories",
+      { order: "market_cap_change_24h_desc" },
+    );
+    for (const c of cats) categoryChanges[c.name] = c.market_cap_change_24h;
+  } catch {
+    // No sector % values; pads fall back to the neutral header.
+  }
+
   return {
     mode: "live",
     startedAt: started,
@@ -847,5 +932,7 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
     packs,
     files,
     liveCalls: client.liveCalls,
+    mapCandidates: toMapCandidates(sized, packs),
+    categoryChanges,
   };
 }

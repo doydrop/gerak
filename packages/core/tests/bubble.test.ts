@@ -16,9 +16,21 @@ import {
   fmtPrice,
   padRect,
   PAD_RECTS,
+  STAGE_W,
+  STAGE_H,
   TINY_MAX_D,
+  BUBBLE_GAP_PX,
+  TIP_W,
+  TIP_H,
+  edgeGap,
+  resolveCollisions,
+  logoRect,
+  labelRect,
+  placeTooltip,
+  layoutPads,
   type PlacedCircle,
   type PadRect,
+  type PlacedBubble,
 } from "../../../apps/web/bubble.js";
 
 function noOverlaps(placed: PlacedCircle[]) {
@@ -114,7 +126,11 @@ describe("circle packing", () => {
   });
 
   it("two circles: no overlap, both inside, deterministic", () => {
-    const rect = { x: 0, y: 0, w: 200, h: 100 };
+    // NOTE: the old 200x100 rect cannot host a 10px gap — the biggest circle
+    // sits at the pad center and the farthest corner is only 72.8px away,
+    // short of the 40+30+10=80px the gap needs. 240x120 keeps the same
+    // intent (two circles pack cleanly) with room for the gap.
+    const rect = { x: 0, y: 0, w: 240, h: 120 };
     const a = packCircles([{ r: 40 }, { r: 30 }], rect);
     const b = packCircles([{ r: 40 }, { r: 30 }], rect);
     assert.deepEqual(a, b);
@@ -203,5 +219,162 @@ describe("bubble map fixture + page", () => {
     assert.ok(!html.includes('class="tree"'), "treemap grid is gone");
     assert.ok(html.includes("GERAK v7 mockup"), "footer says v7");
     assert.ok(html.includes("Bubble <strong>size</strong>"), "legend talks about bubbles");
+  });
+});
+
+describe("bubble gap + centering (A1)", () => {
+  function minEdgeGap(placed: PlacedCircle[]) {
+    let min = Infinity;
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        min = Math.min(min, edgeGap(placed[i], placed[j]));
+      }
+    }
+    return min;
+  }
+
+  it("fixture Meme set: min edge gap >= 10px, all inside, cluster centered on the pad", () => {
+    const map = JSON.parse(readFileSync(resolve("fixtures", "map.json"), "utf-8")) as {
+      groups: { name: string; tiles: { symbol: string; volumeUsdH24: number }[] }[];
+    };
+    const meme = map.groups.find((g) => g.name === "Solana Meme")!;
+    const pad = PAD_RECTS["Solana Meme"];
+    const placed = packBubbles(meme.tiles, pad);
+    assert.ok(placed, "Meme set must fit");
+    const circles = placed.map((b) => ({ x: b.x, y: b.y, r: b.d / 2 }));
+    assert.ok(minEdgeGap(circles) >= BUBBLE_GAP_PX - 0.01, `min edge gap ${minEdgeGap(circles)}`);
+    for (const c of circles) {
+      assert.ok(c.x - c.r >= pad.x - 1e-6 && c.x + c.r <= pad.x + pad.w + 1e-6, "inside pad horizontally");
+      assert.ok(c.y - c.r >= pad.y - 1e-6 && c.y + c.r <= pad.y + pad.h + 1e-6, "inside pad vertically");
+    }
+    const xs = circles.flatMap((c) => [c.x - c.r, c.x + c.r]);
+    const ys = circles.flatMap((c) => [c.y - c.r, c.y + c.r]);
+    const bcx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const bcy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    assert.ok(Math.abs(bcx - (pad.x + pad.w / 2)) <= 2, `bbox center x ${bcx} vs pad ${pad.x + pad.w / 2}`);
+    assert.ok(Math.abs(bcy - (pad.y + pad.h / 2)) <= 2, `bbox center y ${bcy} vs pad ${pad.y + pad.h / 2}`);
+  });
+
+  it("stress: 8 circles in 300x300, no overlap, gap >= 10, all inside", () => {
+    const rect = { x: 0, y: 0, w: 300, h: 300 };
+    const placed = packCircles([60, 45, 40, 35, 30, 25, 20, 15].map((r) => ({ r })), rect);
+    assert.ok(placed, "stress set must fit");
+    assert.ok(minEdgeGap(placed) >= BUBBLE_GAP_PX - 0.01, `min edge gap ${minEdgeGap(placed)}`);
+    inside(placed, rect);
+  });
+
+  it("resolveCollisions pushes a too-close pair apart to the gap", () => {
+    const rect = { x: 0, y: 0, w: 200, h: 200 };
+    const placed = [{ x: 50, y: 100, r: 30 }, { x: 100, y: 100, r: 30 }];
+    assert.ok(edgeGap(placed[0], placed[1]) < BUBBLE_GAP_PX);
+    assert.equal(resolveCollisions(placed, rect), true);
+    assert.ok(edgeGap(placed[0], placed[1]) >= BUBBLE_GAP_PX - 0.01);
+    inside(placed, rect);
+  });
+});
+
+describe("tooltip placement (A2)", () => {
+  interface Packed {
+    symbol: string;
+    group: string;
+    pos: PlacedBubble;
+  }
+
+  function packedFixture(): Packed[] {
+    const map = JSON.parse(readFileSync(resolve("fixtures", "map.json"), "utf-8")) as {
+      groups: { name: string; tiles: { symbol: string; volumeUsdH24: number }[] }[];
+    };
+    const all: Packed[] = [];
+    for (const g of map.groups) {
+      const placed = packBubbles(g.tiles, PAD_RECTS[g.name]);
+      assert.ok(placed, `${g.name} must fit`);
+      g.tiles.forEach((t, i) => all.push({ symbol: t.symbol, group: g.name, pos: placed[i] }));
+    }
+    return all;
+  }
+
+  function rectsOverlap(
+    a: { x: number; y: number; w: number; h: number },
+    b: { x: number; y: number; w: number; h: number },
+  ) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+
+  it("every tooltip stays inside the stage and covers no other logo/label", () => {
+    const all = packedFixture();
+    for (const item of all) {
+      const others = all.filter((x) => x !== item).map((x) => x.pos);
+      const tip = placeTooltip(item.pos, others, { w: STAGE_W, h: STAGE_H });
+      const rect = { x: tip.x, y: tip.y, w: TIP_W, h: TIP_H };
+      assert.ok(
+        rect.x >= 0 && rect.y >= 0 && rect.x + TIP_W <= STAGE_W && rect.y + TIP_H <= STAGE_H,
+        `${item.symbol} tooltip escapes the stage`,
+      );
+      for (const o of others) {
+        for (const bl of [logoRect(o), labelRect(o)]) {
+          assert.ok(!rectsOverlap(rect, bl), `${item.symbol} tooltip covers a neighbour's logo/label`);
+        }
+      }
+    }
+  });
+
+  it("PIXEL takes the best free side — left, not right (BONK blocks the right)", () => {
+    // BONK (d≈240) sits immediately right of PIXEL, so a right tooltip
+    // would cover BONK's logo — the exact bug A2 fixes. The left spot is
+    // clean (it only needs clamping back inside the stage), so it beats
+    // the top spot, which still overlaps MEW's logo by ~700px².
+    const all = packedFixture();
+    const pixel = all.find((x) => x.symbol === "PIXEL")!;
+    const others = all.filter((x) => x !== pixel).map((x) => x.pos);
+    const tip = placeTooltip(pixel.pos, others, { w: STAGE_W, h: STAGE_H });
+    assert.equal(tip.side, "left");
+  });
+
+  it("a right-edge bubble (JUP in DeFi) does not get side 'right'", () => {
+    const all = packedFixture();
+    const jup = all.find((x) => x.symbol === "JUP")!;
+    const others = all.filter((x) => x !== jup).map((x) => x.pos);
+    const tip = placeTooltip(jup.pos, others, { w: STAGE_W, h: STAGE_H });
+    assert.notEqual(tip.side, "right");
+  });
+});
+
+describe("layoutPads (live mode grid)", () => {
+  function checkPads(pads: { name: string; x: number; y: number; w: number; h: number }[]) {
+    for (const p of pads) {
+      assert.ok(
+        p.x >= 0 && p.y >= 0 && p.x + p.w <= STAGE_W + 1e-6 && p.y + p.h <= STAGE_H + 1e-6,
+        `${p.name} escapes the stage`,
+      );
+    }
+    for (let i = 0; i < pads.length; i++) {
+      for (let j = i + 1; j < pads.length; j++) {
+        const a = pads[i];
+        const b = pads[j];
+        assert.ok(
+          a.x + a.w <= b.x + 1e-6 || b.x + b.w <= a.x + 1e-6 || a.y + a.h <= b.y + 1e-6 || b.y + b.h <= a.y + 1e-6,
+          `${a.name} overlaps ${b.name}`,
+        );
+      }
+    }
+  }
+
+  it("n=1 fills the whole stage", () => {
+    const [p] = layoutPads(["A"], STAGE_W, STAGE_H);
+    assert.equal(p.name, "A");
+    assert.ok(p.x <= 12 && p.y <= 12 && p.x + p.w >= STAGE_W - 12 && p.y + p.h >= STAGE_H - 12);
+  });
+
+  it("n=2, n=5, n=7: no overlaps, all inside, names in input order", () => {
+    for (const names of [
+      ["A", "B"],
+      ["A", "B", "C", "D", "E"],
+      ["A", "B", "C", "D", "E", "F", "G"],
+    ]) {
+      const pads = layoutPads(names, STAGE_W, STAGE_H);
+      assert.equal(pads.length, names.length);
+      assert.deepEqual(pads.map((p) => p.name), names);
+      checkPads(pads);
+    }
   });
 });

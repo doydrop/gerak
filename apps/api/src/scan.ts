@@ -31,11 +31,11 @@ const mintIdx = argv.indexOf("--mint");
 const manualMint = mintIdx >= 0 ? argv[mintIdx + 1] : undefined;
 
 if (manualMint && !live) {
-  console.error("GERAK scan: --mint hanya berlaku dengan --live (pnpm scan --live --mint <address>).");
+  console.error("GERAK scan: --mint only works with --live (pnpm scan --live --mint <address>).");
   process.exit(2);
 }
 if (manualMint && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(manualMint)) {
-  console.error(`GERAK scan: "${manualMint}" bukan alamat mint Solana yang valid (base58, 32-44 karakter).`);
+  console.error(`GERAK scan: "${manualMint}" is not a valid Solana mint address (base58, 32-44 characters).`);
   process.exit(2);
 }
 
@@ -55,9 +55,9 @@ async function main(): Promise<void> {
     // ---- dry-run: fixture replay (unchanged from milestone 1) ----
     const dir = resolve(process.cwd(), "fixtures");
     const packs = loadAllFixtures(dir);
-    console.log("GERAK scan — DRY-RUN · CONTOH / FIXTURE REPLAY");
-    console.log("Bukan live CoinGecko call. Tidak ada transaksi, tidak ada signing.");
-    console.log(`Waktu: ${formatWib(new Date())}`);
+    console.log("GERAK scan — DRY-RUN · FIXTURE REPLAY");
+    console.log("Not a live CoinGecko call. No transactions, no signing.");
+    console.log(`Time: ${formatWib(new Date())}`);
     console.log(`Floor: reserve >= ${fmtUsd(FLOORS.reserveUsdMin)}, 24h vol >= ${fmtUsd(FLOORS.volumeUsdH24Min)}`);
     console.log(`Size: 1h >= ${SIZE_RULES["1h"]}% | 6h >= ${SIZE_RULES["6h"]}% | 24h >= ${SIZE_RULES["24h"]}%`);
     console.log("");
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
       );
       if (p.expected && (label !== p.expected.label || conf !== p.expected.confidence)) {
         console.log(
-          `  !! fixture expects label=${p.expected.label} conf=${p.expected.confidence}, computed label=${label} conf=${conf} — cek aturan label di packages/core`,
+          `  !! fixture expects label=${p.expected.label} conf=${p.expected.confidence}, computed label=${label} conf=${conf} — check the label rules in packages/core`,
         );
       }
       if (ok) {
@@ -84,8 +84,8 @@ async function main(): Promise<void> {
       }
     }
     console.log("");
-    console.log(`${fired} dari ${packs.length} fixture lolos jadi move event (maks 5 per poll).`);
-    console.log("Contoh selesai. Untuk live scan: isi COINGECKO_API_KEY di .env, lalu: pnpm scan --live");
+    console.log(`${fired} of ${packs.length} fixtures fired as move events (max 5 per poll).`);
+    console.log("Fixture replay done. For a live scan: put COINGECKO_API_KEY in .env, then: pnpm scan --live");
     return;
   }
 
@@ -94,9 +94,9 @@ async function main(): Promise<void> {
   const apiKey = coingeckoApiKey();
   if (!apiKey) {
     console.error(
-      "GERAK scan --live: COINGECKO_API_KEY tidak ditemukan.\n" +
-        "Isi di .env (lihat .env.example) — JANGAN paste key di chat / terminal history bersama.\n" +
-        "Lalu jalankan lagi: pnpm scan --live",
+      "GERAK scan --live: COINGECKO_API_KEY not found.\n" +
+        "Put it in .env (see .env.example) — NEVER paste a key in chat or terminal history.\n" +
+        "Then run again: pnpm scan --live",
     );
     process.exit(2);
   }
@@ -104,8 +104,8 @@ async function main(): Promise<void> {
   const root = resolve(process.cwd());
   const client = new CgClient({ apiKey });
   console.log("GERAK scan — LIVE · CoinGecko + GeckoTerminal (network: solana)");
-  console.log(`Waktu: ${formatWib(new Date())}`);
-  if (manualMint) console.log(`Manual explain: ${manualMint} (size rules dilewati, honeypot tetap di-skip)`);
+  console.log(`Time: ${formatWib(new Date())}`);
+  if (manualMint) console.log(`Manual explain: ${manualMint} (size rules skipped, honeypots still skipped)`);
   console.log("");
 
   let result;
@@ -117,8 +117,8 @@ async function main(): Promise<void> {
     });
   } catch (err) {
     // Key-free error: message carries endpoint + status only (see CgError).
-    console.error(`GERAK scan --live GAGAL: ${err instanceof Error ? err.message : String(err)}`);
-    console.error("Cek: key Analyst masih berlaku? /ping OK dari laptop? (Jangan paste key di mana pun.)");
+    console.error(`GERAK scan --live FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    console.error("Check: is the Analyst key still valid? Is /ping OK from the laptop? (Never paste the key anywhere.)");
     process.exit(1);
   }
 
@@ -128,22 +128,22 @@ async function main(): Promise<void> {
     const usage = (k["usage"] ?? k["plan"] ?? k["rate_limit"]) as Record<string, unknown> | undefined;
     if (usage) console.log(`Key usage: ${JSON.stringify(usage)}`);
   }
-  console.log(`Kandidat ditemukan: ${result.discovered} (top_gainers_losers: ${result.gainersSolana.checked} dicek, ${result.gainersSolana.solana} Solana)`);
-  console.log(`Lolos size rule: ${result.sizePassed} · lolos dedup: ${result.dedupPassed} · pack dibangun: ${result.packsBuilt}`);
+  console.log(`Candidates found: ${result.discovered} (top_gainers_losers: ${result.gainersSolana.checked} checked, ${result.gainersSolana.solana} Solana)`);
+  console.log(`Passed size rule: ${result.sizePassed} · passed dedup: ${result.dedupPassed} · packs built: ${result.packsBuilt}`);
   // Why only N packs: cap, attempt budget, or filter — never just the number.
   console.log(
-    `Pack dibangun: ${result.packsBuilt} dari ${result.attempted} yang dicoba; ${result.notAttempted} kandidat belum dicoba (batas 10 percobaan/poll).`,
+    `Packs built: ${result.packsBuilt} of ${result.attempted} attempted; ${result.notAttempted} candidates not attempted (10 attempts/poll limit).`,
   );
   console.log(
-    `  Gugur di floor: ${result.floorFail.total} (reserve < ${fmtUsd(FLOORS.reserveUsdMin)}: ${result.floorFail.reserve}, volume 24h < ${fmtUsd(FLOORS.volumeUsdH24Min)}: ${result.floorFail.volume}) · safety skip (honeypot/NSFW): ${result.safetySkipped} · error build: ${result.buildErrors} · cap ${MAX_BRIEFS_PER_POLL} brief/poll: ${result.capHit ? "tercapai — kandidat sisa tidak dicoba" : "tidak tercapai"}.`,
+    `  Filtered by floor: ${result.floorFail.total} (reserve < ${fmtUsd(FLOORS.reserveUsdMin)}: ${result.floorFail.reserve}, 24h volume < ${fmtUsd(FLOORS.volumeUsdH24Min)}: ${result.floorFail.volume}) · safety skips (honeypot/NSFW): ${result.safetySkipped} · build errors: ${result.buildErrors} · cap ${MAX_BRIEFS_PER_POLL} briefs/poll: ${result.capHit ? "reached — remaining candidates not attempted" : "not reached"}.`,
   );
-  console.log(`Live API calls: ${result.liveCalls} · durasi: ${(result.durationMs / 1000).toFixed(1)}s`);
+  console.log(`Live API calls: ${result.liveCalls} · duration: ${(result.durationMs / 1000).toFixed(1)}s`);
   for (const s of result.skipped) console.log(`  skip ${s.symbol}: ${s.reason}`);
   console.log("");
   result.briefs.forEach((b, i) => printBrief(i, b));
   console.log("");
-  console.log(`Pack JSON tersimpan di data/packs/ (${result.files.length} file).`);
-  console.log(`${result.briefs.length} brief baru. Tidak ada transaksi, tidak ada signing.`);
+  console.log(`Pack JSON saved to data/packs/ (${result.files.length} files).`);
+  console.log(`${result.briefs.length} new briefs. No transactions, no signing.`);
 }
 
 main().catch((err: unknown) => {

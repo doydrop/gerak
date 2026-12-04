@@ -163,20 +163,24 @@ describe("dedup / rebrief", () => {
     assert.equal(isDueForRebrief({}, "Mint1111111111111111111111111111111111111111", 0.01, NOW).due, true);
   });
 
-  it("within 120 min and moved <10% -> not due", () => {
+  it("within 60 min and moved <20% -> not due", () => {
     const r = isDueForRebrief(state(30, 0.01), "Mint1111111111111111111111111111111111111111", 0.0102, NOW);
     assert.equal(r.due, false);
     assert.match(r.reason, /30m ago, moved only 2\.0%/);
   });
 
-  it("within 120 min but moved >=10% -> due (re-move)", () => {
-    const r = isDueForRebrief(state(30, 0.01), "Mint1111111111111111111111111111111111111111", 0.0112, NOW);
+  it("within 60 min but moved >=20% -> due (re-move)", () => {
+    const r = isDueForRebrief(state(30, 0.01), "Mint1111111111111111111111111111111111111111", 0.0122, NOW);
     assert.equal(r.due, true);
-    assert.match(r.reason, /moved 12\.0%/);
+    assert.match(r.reason, /moved 22\.0%/);
   });
 
-  it("older than 120 min -> due", () => {
-    assert.equal(isDueForRebrief(state(130, 0.01), "Mint1111111111111111111111111111111111111111", 0.0102, NOW).due, true);
+  it("older than 60 min -> due (70m)", () => {
+    assert.equal(isDueForRebrief(state(70, 0.01), "Mint1111111111111111111111111111111111111111", 0.0102, NOW).due, true);
+  });
+
+  it("boundary 60m -> due", () => {
+    assert.equal(isDueForRebrief(state(60, 0.01), "Mint1111111111111111111111111111111111111111", 0.0102, NOW).due, true);
   });
 });
 
@@ -577,6 +581,38 @@ describe("writer citations", () => {
   });
 });
 
+// ------------------------------------------------- writer whale-thin wording
+// Holder concentration is NOT liquidity: a top-10 trigger is worded as
+// concentration, never as thin liquidity. "Thin liquidity" is reserved for
+// a low reserve (or a one-sided flow that exceeds it).
+
+describe("writer whale-thin wording", () => {
+  it("top-10 trigger -> 'Holder concentration', never 'Thin liquidity'", () => {
+    const p = basePack();
+    p.liquidity.reserveUsd = 100_000; // above the $80k thin-reserve line
+    p.liquidity.volumeUsdH1 = 50_000; // below the one-sided-flow line
+    p.security.holders = { count: 5_000, top10Pct: 87.1 };
+    const b = renderBriefTemplate(p);
+    assert.equal(b.label, "Whale-thin liquidity");
+    const safety = b.bullets.find((l) => l.startsWith("Safety")) ?? "";
+    assert.match(safety, /Holder concentration: top-10 holders 87\.1%\./);
+    assert.ok(!safety.includes("Thin liquidity"), "concentration must not be called liquidity");
+    assert.equal(numberGuard(b.bullets.join("\n"), p).ok, true);
+  });
+
+  it("low-reserve trigger -> 'Thin liquidity: reserve'", () => {
+    const p = basePack();
+    p.liquidity.reserveUsd = 42_900;
+    p.security.holders = { count: 5_000, top10Pct: 20 };
+    const b = renderBriefTemplate(p);
+    assert.equal(b.label, "Whale-thin liquidity");
+    const safety = b.bullets.find((l) => l.startsWith("Safety")) ?? "";
+    assert.match(safety, /Thin liquidity: reserve \$42\.9k\./);
+    assert.ok(!safety.includes("Holder concentration"));
+    assert.equal(numberGuard(b.bullets.join("\n"), p).ok, true);
+  });
+});
+
 // ------------------------------------------------------- number formatting
 
 describe("number formatting", () => {
@@ -745,6 +781,12 @@ function scanStub(specs: ScanSpec[]): CgClientLike {
       return { data: { attributes: { address: spec.mint, name: spec.symbol, symbol: spec.symbol, price_usd: String(spec.price), total_reserve_in_usd: String(spec.reserve), volume_usd: { h24: String(spec.vol24) }, coingecko_coin_id: null }, relationships: { top_pools: { data: [{ id: `solana_Pool${spec.symbol}` }] } }, included: [poolFor(spec)] } } as T;
     }
     if (path === "/insights" || path === "/news") return [] as T;
+    if (path === "/coins/categories") {
+      return [
+        { id: "solana-meme", name: "Solana Meme", market_cap_change_24h: 3.0 },
+        { id: "defi", name: "DeFi", market_cap_change_24h: -1.5 },
+      ] as T;
+    }
     if (path.startsWith("/onchain/simple/networks/solana/token_price/")) {
       const mint = path.split("/").pop() ?? "";
       const spec = byMint.get(mint);
@@ -790,6 +832,22 @@ describe("runLiveScan counters", () => {
     assert.deepEqual(r.floorFail, { total: 3, reserve: 2, volume: 1 });
     assert.equal(r.safetySkipped, 0);
     assert.equal(r.buildErrors, 0);
+    // The live map carries every sized candidate (movers), not just the
+    // packed ones — floor-failed dust is excluded, same floors as the scan.
+    assert.equal(r.mapCandidates.length, 8);
+    const bySym = Object.fromEntries(r.mapCandidates.map((m) => [m.symbol, m]));
+    assert.equal(bySym.PASSA.changePct, 20);
+    assert.equal(bySym.PASSA.window, "1h");
+    assert.equal(bySym.PASSA.priceUsd, 0.01);
+    assert.equal(bySym.PASSA.volumeUsdH24, 100_000);
+    assert.equal(bySym.PASSA.categoryName, "Onchain, unlisted");
+    assert.equal(bySym.PASSA.label, "Whale-thin liquidity");
+    assert.equal(bySym.PASSA.hasPack, true);
+    assert.equal(bySym.PASSA.logoUrl, null);
+    assert.equal(bySym.FLOORA.hasPack, false);
+    assert.equal(bySym.FLOORA.label, "Unknown");
+    assert.equal(bySym.FLOORA.categoryName, "Onchain, unlisted");
+    assert.deepEqual(r.categoryChanges, { "Solana Meme": 3.0, DeFi: -1.5 });
   });
 
   it("cap story: 12 pass, 5 built, cap hit, 7 untried", async () => {
@@ -810,6 +868,7 @@ describe("runLiveScan counters", () => {
     assert.equal(r.capHit, true);
     assert.equal(r.packsBuilt, 5);
     assert.deepEqual(r.floorFail, { total: 0, reserve: 0, volume: 0 });
+    assert.equal(r.mapCandidates.length, 12);
   });
 });
 

@@ -3,6 +3,9 @@
 export const TINY_MAX_D: number;
 export const CAPTION_PX: number;
 export const DIAMETER_K: number;
+export const BUBBLE_GAP_PX: number;
+export const TIP_W: number;
+export const TIP_H: number;
 
 export interface PadRect {
   x: number;
@@ -34,12 +37,18 @@ export interface PlacedCircle {
   x: number;
   y: number;
   r: number;
+  extraBottom?: number;
 }
 
+export function edgeGap(a: PlacedCircle, b: PlacedCircle): number;
+export function resolveCollisions(placed: PlacedCircle[], rect: PadRect, gap?: number): boolean;
 export function packCircles(items: PackItem[], rect: PadRect): PlacedCircle[] | null;
 
-export interface BubbleTile {
-  volumeUsdH24: number;
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface PlacedBubble {
@@ -47,6 +56,19 @@ export interface PlacedBubble {
   y: number;
   d: number;
   tiny: boolean;
+}
+
+export function logoRect(b: PlacedBubble): Rect;
+export function labelRect(b: PlacedBubble): Rect;
+export function placeTooltip(
+  bubble: PlacedBubble,
+  others: PlacedBubble[],
+  stage: { w: number; h: number },
+): { side: "right" | "left" | "top" | "bottom"; x: number; y: number };
+export function layoutPads(groupNames: string[], stageW: number, stageH: number): (PadRect & { name: string })[];
+
+export interface BubbleTile {
+  volumeUsdH24: number;
 }
 
 export function packBubbles(tiles: BubbleTile[], pad: PadRect): PlacedBubble[] | null;

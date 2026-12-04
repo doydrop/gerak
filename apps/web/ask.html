@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Ask</title>
 <link rel="stylesheet" href="styles.css"/>
+<style>
+.pill.live{color:var(--cg);border-color:rgba(94,230,168,.45);background:rgba(94,230,168,.1)}
+.askpage .composer input{flex:1;background:transparent;border:0;outline:none;color:var(--text);font:inherit}
+.askpage .composer input::placeholder{color:var(--faint)}
+.askpage .q{cursor:pointer;text-align:left;font:inherit}
+.map-err{padding:24px;font-size:12px;color:var(--muted)}
+</style>
 </head>
 <body class="app-page">
 <div class="app">
@@ -13,12 +20,12 @@
     <a class="brand" href="index.html">GERAK</a>
     <div class="tag">Why did it move?</div>
     <nav class="tabs"><a class="tab" href="live.html">Live</a><a class="tab" href="map.html">Map</a><a class="tab" href="arena.html">Arena</a><a class="tab" href="pulse.html">Pulse</a><a class="tab on" href="ask.html">Ask</a><a class="tab" href="about.html">About</a></nav>
-    <div class="pills">
+    <div class="pills" id="pills">
       <a class="home" href="index.html">← Home</a>
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
     </div>
-    <div class="clock">4 Dec 2026, 18:22 WIB</div>
+    <div class="clock" id="clock">4 Dec 2026, 18:22 WIB</div>
   </header>
   <div class="body">
     <div class="credits">
@@ -29,50 +36,251 @@
 
     <div class="askpage">
       <aside class="card suggest">
-        <div class="hd"><h2>Try a question</h2><span>fixture sample</span></div>
-        <a class="q on" href="ask.html">why did BONK drop?<small>Answered from the BONK evidence pack</small></a>
-        <a class="q" href="live.html">why did PIXEL pump?<small>Opens the Live brief · New pool</small></a>
-        <a class="q" href="map.html">what moved in Solana Meme?<small>Opens the category map</small></a>
-        <a class="q" href="pulse.html">what were today’s top five?<small>Opens Daily Pulse</small></a>
+        <div class="hd"><h2>Try a question</h2><span id="suggestSub">fixture sample</span></div>
+        <div id="suggestList"></div>
         <p style="margin-top:auto;font-size:11px;color:var(--faint);line-height:1.45;padding-top:10px;border-top:1px solid var(--line)">Answers come from the same evidence pack as Live. Default replies use a template. An optional model may rewrite the prose, but it cannot invent numbers.</p>
       </aside>
       <section class="card thread">
-        <div class="hd"><h2>Tanya GERAK</h2><span>template · fixture</span></div>
-        <div class="msg user"><div class="who">You</div>why did BONK drop?</div>
-        <div class="msg bot">
-          <div class="who">GERAK · template · fixture</div>
-          BONK <span class="dn">−16.2%[1]</span> (6h) to $0.000018[1], with elevated volume in the top BONK/SOL pool[1]. The CoinGecko “Solana Meme” category was <span class="dn">−2.1%[2]</span> (24h), in the same direction, so the official label is <strong>Sector rotation</strong>. No new pool in 48h[3]. No Coin Insights[4] or news[5] in range.
-          <div style="margin-top:10px;font-size:11px;color:var(--faint);line-height:1.45">[1] /onchain/…/tokens/{mint}<br>[2] /coins/categories<br>[3] /onchain/…/new_pools · empty for this mint<br>[4][5] /insights and /news · empty</div>
+        <div class="hd"><h2>Tanya GERAK</h2><span id="threadSub">template · fixture</span></div>
+        <div id="thread"></div>
+        <div class="composer">
+          <input id="askInput" type="text" placeholder="Ask why a Solana token moved…" autocomplete="off"/>
+          <button class="btn go" id="askBtn" type="button" style="padding:6px 14px;margin-left:auto">Ask</button>
         </div>
-        <div class="acts" style="margin-bottom:10px">
-          <span class="btn cg">Copy draft</span>
-          <a class="btn" href="live.html">Open in Live</a>
-        </div>
-        <div class="used">
-          <div class="hd"><h2>Evidence used</h2><span>same pack as Live · fixture sample</span></div>
-          <div class="used-label">Official label · Sector rotation · Confidence medium</div>
-          <div class="stats">
-            <div class="stat"><lab>Price</lab><b>$0.000018</b></div>
-            <div class="stat"><lab>6h change</lab><b class="dn">−16.2%</b></div>
-            <div class="stat"><lab>Top pool vol</lab><b>Elevated</b></div>
-            <div class="stat"><lab>Category 24h</lab><b class="dn">−2.1%</b></div>
-          </div>
-          <div class="tl">
-            <div class="ev"><span class="src">[1]</span><div class="k">Price / pool</div>BONK/SOL printed −16.2% (6h) to $0.000018, with elevated volume in the top pool.</div>
-            <div class="ev p"><span class="src">[2]</span><div class="k">Category</div>CoinGecko “Solana Meme” market cap −2.1% (24h), same direction as the token.</div>
-            <div class="ev"><span class="src">[3]</span><div class="k">New pool</div>No new BONK pool in the last 48 hours.</div>
-            <div class="ev y"><span class="src">[4][5]</span><div class="k">Insights / news</div>No Coin Insights or news for this coin in range.</div>
-          </div>
-        </div>
-        <div class="composer">Ask why a Solana token moved… <span class="btn go" style="padding:6px 14px;margin-left:auto">Ask</span></div>
       </section>
     </div>
 
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div>GERAK v6 mockup · Long Tail · AI Agents</div>
+    <div id="footMode">GERAK v7 mockup · Long Tail · AI Agents</div>
   </footer>
 </div>
+<script type="module">
+import { fmtUsd, fmtPrice } from "./bubble.js";
+
+const thread = document.getElementById("thread");
+const askInput = document.getElementById("askInput");
+const askBtn = document.getElementById("askBtn");
+const suggestList = document.getElementById("suggestList");
+const suggestSub = document.getElementById("suggestSub");
+const threadSub = document.getElementById("threadSub");
+const pills = document.getElementById("pills");
+const clock = document.getElementById("clock");
+const footMode = document.getElementById("footMode");
+
+let mode = "demo";
+let scanTime = null;
+
+function signedPct(n) {
+  return (n < 0 ? "−" : "+") + Math.abs(n).toFixed(1) + "%";
+}
+
+function fmtTimeWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso));
+}
+
+function fmtDateWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso)).replace(",", "") + " WIB";
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/** A symbol (2-10 letters) or a base58 mint (32-44 chars) in the question. */
+function extractToken(q) {
+  const mint = q.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+  if (mint) return { type: "mint", value: mint[0] };
+  const stop = new Set(["WHY", "DID", "THE", "TOKEN", "DROP", "DROPPED", "PUMP", "PUMPED", "MOVE", "MOVED", "MOVES", "WHAT", "HOW", "WHEN", "PRICE", "SOLANA", "DUMP", "RISE", "FALL", "FELL", "GOING", "HAPPEN", "WITH", "FOR", "AND", "ABOUT", "THIS", "THAT", "FROM", "INTO", "TODAY", "YESTERDAY"]);
+  const words = q.toUpperCase().match(/[A-Z]{2,10}/g) ?? [];
+  for (const w of words) {
+    if (!stop.has(w)) return { type: "symbol", value: w };
+  }
+  return null;
+}
+
+function parseBullet(text) {
+  const cites = [...text.matchAll(/\[(\d+)\]/g)].map((m) => `[${m[1]}]`);
+  const clean = text.replace(/\s*\[\d+\]/g, "").trim();
+  const dash = clean.indexOf(" — ");
+  const label = dash > 0 ? clean.slice(0, dash) : "Note";
+  const body = dash > 0 ? clean.slice(dash + 3) : clean;
+  return { label, body, src: cites.join("") };
+}
+
+function category24h(b) {
+  const cat = (b.bullets ?? []).find((x) => x.startsWith("Category — "));
+  if (!cat) return "—";
+  const m = cat.match(/market cap ([+\-−]?[\d.]+)% \(24h\)/);
+  return m ? `${m[1].startsWith("-") || m[1].startsWith("−") ? "−" : "+"}${Math.abs(Number(m[1].replace("−", "-"))).toFixed(1)}%` : "—";
+}
+
+function renderAnswer(b) {
+  const userMsg = el("div", "msg user");
+  userMsg.append(el("div", "who", "You"));
+  userMsg.append(document.createTextNode(askInput.value.trim()));
+  thread.appendChild(userMsg);
+
+  const bot = el("div", "msg bot");
+  bot.append(el("div", "who", mode === "live" ? "GERAK · template · live" : "GERAK · template · fixture"));
+  bot.append(document.createTextNode(b.priceLine + " "));
+  for (const bullet of b.bullets ?? []) {
+    const { body } = parseBullet(bullet);
+    bot.append(document.createElement("br"));
+    bot.append(document.createTextNode("• " + body));
+  }
+  const srcs = el("div", "", "");
+  srcs.style.cssText = "margin-top:10px;font-size:11px;color:var(--faint);line-height:1.45";
+  srcs.innerHTML = (b.sources ?? []).map((s) => `[${s.n}] ${s.method} ${s.path}`).join("<br>");
+  bot.appendChild(srcs);
+  thread.appendChild(bot);
+
+  const acts = el("div", "acts");
+  acts.style.marginBottom = "10px";
+  const copy = el("button", "btn cg", "Copy draft");
+  copy.type = "button";
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.xDraft); } catch { /* clipboard unavailable */ }
+    copy.textContent = "Copied ✓";
+    setTimeout(() => { copy.textContent = "Copy draft"; }, 1500);
+  });
+  const open = el("a", "btn", "Open in Live");
+  open.href = "live.html";
+  acts.append(copy, open);
+  thread.appendChild(acts);
+
+  const used = el("div", "used");
+  const usedHd = el("div", "hd");
+  usedHd.append(el("h2", "", "Evidence used"));
+  usedHd.append(el("span", "", mode === "live" ? "same pack as Live · live" : "same pack as Live · fixture sample"));
+  used.appendChild(usedHd);
+  used.append(el("div", "used-label", `Official label · ${b.label} · Confidence ${b.confidence.toLowerCase()}`));
+  const stats = el("div", "stats");
+  const stat = (label, value, cls) => {
+    const s = el("div", "stat");
+    s.append(el("lab", "", label));
+    s.append(el("b", cls ?? "", value));
+    return s;
+  };
+  const cat24 = category24h(b);
+  stats.append(
+    stat("Price", fmtPrice(b.priceUsd)),
+    stat(`${b.window} change`, signedPct(b.changePct), b.changePct >= 0 ? "up" : "dn"),
+    stat("Top pool vol", fmtUsd(b.liquidity?.volumeUsdH24 ?? 0)),
+    stat("Category 24h", cat24, cat24.startsWith("−") || cat24.startsWith("-") ? "dn" : cat24 === "—" ? "" : "up"),
+  );
+  used.appendChild(stats);
+  const tl = el("div", "tl");
+  for (const bullet of b.bullets ?? []) {
+    const { label, body, src } = parseBullet(bullet);
+    const ev = el("div", "ev" + (label === "New pool" ? " p" : label === "Safety" || label === "Price check" ? " y" : ""));
+    if (src) ev.append(el("span", "src", src));
+    ev.append(el("div", "k", label));
+    ev.append(document.createTextNode(body));
+    tl.appendChild(ev);
+  }
+  used.appendChild(tl);
+  thread.appendChild(used);
+}
+
+function renderNote(text) {
+  const userMsg = el("div", "msg user");
+  userMsg.append(el("div", "who", "You"));
+  userMsg.append(document.createTextNode(askInput.value.trim()));
+  thread.appendChild(userMsg);
+  const bot = el("div", "msg bot");
+  bot.append(el("div", "who", mode === "live" ? "GERAK · template · live" : "GERAK · template · fixture"));
+  bot.append(document.createTextNode(text));
+  thread.appendChild(bot);
+}
+
+async function ask(question) {
+  const token = extractToken(question);
+  if (!token) {
+    renderNote("Name a Solana token, e.g. 'why did BONK drop?'");
+    return;
+  }
+  let data;
+  try {
+    data = await (await fetch("/api/briefs")).json();
+  } catch {
+    renderNote("The brief feed failed to load. Try reloading the page.");
+    return;
+  }
+  const briefs = data.briefs ?? [];
+  const found = token.type === "mint"
+    ? briefs.find((b) => b.mint === token.value)
+    : briefs.find((b) => b.symbol.toUpperCase() === token.value);
+  if (!found) {
+    const sym = token.type === "mint" ? token.value.slice(0, 8) + "…" : token.value;
+    renderNote(mode === "live"
+      ? `No live brief exists for ${sym} yet — it has not moved enough to be briefed, or it was filtered out. Try a token from the Live feed.`
+      : `No fixture brief exists for ${sym} — try PIXEL, BONK, or ORBIT.`);
+    return;
+  }
+  renderAnswer(found);
+}
+
+function setSuggestions(symbols) {
+  suggestList.replaceChildren();
+  for (const sym of symbols) {
+    const q = el("button", "q", `why did ${sym} move?`);
+    q.type = "button";
+    q.append(el("small", "", `Answered from the ${sym} evidence pack`));
+    q.addEventListener("click", () => {
+      askInput.value = `why did ${sym} move?`;
+      ask(askInput.value);
+    });
+    suggestList.appendChild(q);
+  }
+}
+
+function submit() {
+  const q = askInput.value.trim();
+  if (!q) return;
+  ask(q);
+}
+
+askBtn.addEventListener("click", submit);
+askInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") submit();
+});
+
+// Mode + suggestions from the feed: live symbols when live, fixtures otherwise.
+fetch("/api/briefs")
+  .then((r) => r.json())
+  .then((data) => {
+    const live = data.source === "live" && !data.exampleData;
+    mode = live ? "live" : "demo";
+    scanTime = data.scanTime ?? null;
+    if (live) {
+      pills.replaceChildren();
+      const home = el("a", "home", "← Home");
+      home.href = "index.html";
+      pills.append(home, el("span", "pill live", "LIVE"));
+      if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
+      clock.textContent = fmtDateWib(scanTime);
+      footMode.textContent = "GERAK v0.1.0 · Long Tail · AI Agents";
+      suggestSub.textContent = "live scan";
+      threadSub.textContent = "template · live";
+      const syms = (data.briefs ?? []).slice(0, 3).map((b) => b.symbol);
+      setSuggestions(syms.length > 0 ? syms : ["BONK", "PIXEL", "ORBIT"]);
+    } else {
+      setSuggestions(["BONK", "PIXEL", "ORBIT"]);
+    }
+  })
+  .catch(() => setSuggestions(["BONK", "PIXEL", "ORBIT"]));
+</script>
 </body>
 </html>

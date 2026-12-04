@@ -1,81 +1,81 @@
 # GERAK — "Why did it move?"
 
-GERAK itu agen riset yang mantau token Solana, nangkep kalau ada yang gerak tajem, terus nulis catatan pendek **kenapa dia gerak** — dan setiap angka di catatan itu ada sumbernya dari CoinGecko atau GeckoTerminal.
+GERAK is a research agent that watches Solana tokens, catches sharp moves, and writes a short note on **why it moved** — and every number in that note is sourced from CoinGecko or GeckoTerminal.
 
-GERAK **nggak pernah trading, nggak pernah tanda tangan, nggak pernah belanja.** Dia cuma baca data dan nulis.
+GERAK **never trades, never signs, never spends.** It only reads data and writes.
 
 > Data provided by CoinGecko · On-chain data provided by GeckoTerminal
 
-Ini proyek hackathon CoinGecko × Superteam **Long Tail**, track **AI Agents**. Deadline submit: **15 Desember 2026, 23:59 UTC (16 Des 2026, 06:59 WIB)**.
+This is a CoinGecko × Superteam **Long Tail** hackathon project, **AI Agents** track. Submission deadline: **15 December 2026, 23:59 UTC (16 Dec 2026, 06:59 WIB)**.
 
 ---
 
-## Cara jalanin (buat yang nggak ngoding)
+## How to run it (no coding needed)
 
-Kamu cuma butuh: Node 20 ke atas, pnpm, dan terminal. Nggak butuh API key buat nyoba.
+You only need: Node 20 or newer, pnpm, and a terminal. No API key needed to try it.
 
-1. Clone repo ini, masuk ke foldernya:
+1. Clone the repo and enter the folder:
    ```bash
    git clone https://github.com/doydrop/gerak.git
    cd gerak
    ```
-2. Install sekali aja:
+2. Install once:
    ```bash
    pnpm install
    ```
-3. Jalanin demo (pakai data contoh, tanpa API key):
+3. Run the demo (example data, no API key):
    ```bash
    pnpm demo
    ```
-4. Buka browser ke **http://127.0.0.1:3000** — yang kebuka duluan itu **Landing**, bukan dashboard. Dari situ klik Live, Map, Arena, Pulse, Ask, atau About.
+4. Open your browser at **http://127.0.0.1:3000** — the **Landing** opens first, not the dashboard. From there click Live, Map, Arena, Pulse, Ask, or About.
 
-Berhentiin server: tekan `Ctrl+C` di terminal.
+To stop the server: press `Ctrl+C` in the terminal.
 
-### Apa itu "dry-run"?
+### What is "dry-run"?
 
-Dry-run itu mode aman: GERAK cuma **baca dan nampilin** data. Dia nggak ngirim transaksi, nggak nyambung ke dompet, nggak ngeluarin duit. Mode ini yang jalan secara default.
+Dry-run is the safe mode: GERAK only **reads and shows** data. It sends no transactions, connects to no wallet, spends no money. This mode runs by default.
 
-Kalau nanti ada `--live`, itu artinya GERAK boleh nelpon API CoinGecko beneran (dan, kalau kamu mau, kamu sendiri yang tanda tangan memo di dompet kamu). Di milestone ini `--live` belum ada — kalau kamu coba, dia nolak dengan jelas.
+`--live` means GERAK may call the real CoinGecko API (and, if you want, you sign a memo in your own wallet yourself). In milestone 1 `--live` did not exist yet — if you tried it, it refused clearly.
 
-### Perintah lain
+### Other commands
 
-| Perintah | Buat apa |
+| Command | What it does |
 | --- | --- |
-| `pnpm demo` | Buka Landing + semua halaman pakai data contoh |
-| `pnpm dev` | Sama kayak demo (server lokal, dry-run) |
-| `pnpm scan` | Satu putaran scan — pakai data contoh, ditulis jujur kalau itu contoh |
-| `pnpm pulse` | Stub dulu — render kartu PNG Daily Pulse belum jadi (rencana hari ke-7), tapi daftar top-5 contohnya udah bisa dilihat |
+| `pnpm demo` | Open Landing + all pages with example data |
+| `pnpm dev` | Same as demo (local server, dry-run) |
+| `pnpm scan` | One scan cycle — example data, honestly labeled as example |
+| `pnpm pulse` | Stub for now — rendering the Daily Pulse PNG card is not done (day-7 plan), but the example top-5 list is already viewable |
 
 ---
 
-## Yang ada di dalam
+## What's inside
 
-- **Live** — feed token yang gerak tajem + brief bersumber. Contoh: PIXEL +18.4% (1h), label New pool.
-- **Map (Peta Gerak)** — bubble map per kategori CoinGecko (mockup v7). Luas bubble = volume 24 jam, warna = % perubahan di window trigger; bubble di-pack di dalam pad kategorinya (tanpa tumpang tindih), logo di dalam bubble, hover = tooltip (harga, vol 24j, window, chip label), klik = buka brief Live.
-- **Arena** — tebak kenapa token gerak, sebelum buktinya dibuka. Poin +10 kalau benar, 0 kalau salah. Poin cuma kesimpen di browser kamu. Nggak ada duit, nggak ada taruhan.
-- **Pulse** — kartu Daily Pulse top-5 (1200×675). GERAK nggak pernah nge-post kartu ini. Kamu yang download/copy terus paste sendiri kalau mau.
-- **Ask (Tanya GERAK)** — tanya "why did BONK drop?" dan dijawab dari evidence pack, pakai sitasi.
-- **About** — kenapa ini agen riset, bukan bot trading.
+- **Live** — feed of sharply moving tokens + sourced briefs. Example: PIXEL +18.4% (1h), label New pool. In live mode the feed loads briefs from `data/packs/` (newest first); without `--live` it shows the fixtures, clearly labeled as example data.
+- **Map (Peta Gerak)** — bubble map by CoinGecko category (mockup v7). Bubble area = 24h volume, color = % change in the trigger window; bubbles are packed inside their category pad (no overlap, 10px minimum gap), logo inside the bubble, hover = tooltip (price, 24h vol, window, label chip), click = open the Live brief. In live mode the map is built from the latest scan's candidates, grouped by CoinGecko category (the rest under "Onchain, unlisted"); empty pads are hidden and the rest fill the space.
+- **Arena** — guess why a token moved, before the evidence is revealed. +10 points if right, 0 if wrong. Points are only stored in your browser. No money, no betting.
+- **Pulse** — Daily Pulse top-5 card (1200×675). GERAK never posts this card. You download/copy and paste it yourself if you want.
+- **Ask (Tanya GERAK)** — ask "why did BONK drop?" and get an answer from the evidence pack, with citations. In live mode it answers from the live packs, or says so when no live brief exists for that token.
+- **About** — why this is a research agent, not a trading bot.
 
-Semua halaman baca **satu evidence pack yang sama**. Angka di brief, di Map, di Arena, dan di Pulse itu angka yang sama — bukan jalur data yang beda-beda.
+Every page reads **the same evidence pack**. The numbers in the brief, the Map, the Arena, and the Pulse are the same numbers — not different data paths.
 
-### Label penyebab (dihitung pakai aturan, bukan ditebak AI)
+### Cause labels (computed by rules, not guessed by AI)
 
-Aturan dicek berurutan, yang pertama cocok yang menang:
+The rules are checked in order; the first match wins:
 
-1. **News** — ada Coin Insight atau berita buat koin itu dalam 48 jam terakhir.
-2. **Sector rotation** — kategori CoinGecko-nya gerak searah minimal 2% (24 jam).
-3. **New pool** — ada pool baru buat token itu dalam 48 jam terakhir.
-4. **Whale-thin liquidity** — nggak ada berita, sektor, atau pool baru, tapi pool-nya tipis (reserve di bawah $80k, top-10 holder ≥45%, atau volume 1 jam lebih dari 2× reserve dengan arus satu arah).
-5. **Unknown** — datanya tipis. Ini jawaban yang valid, bukan gagal.
+1. **News** — a Coin Insight or news item for that coin in the last 48 hours.
+2. **Sector rotation** — the coin's CoinGecko category moved the same way by at least 2% (24h).
+3. **New pool** — a new pool for that token in the last 48 hours.
+4. **Whale-thin liquidity** — no news, sector, or new pool, but the pool is thin (reserve under $80k, top-10 holders ≥45%, or 1h volume over 2× reserve with one-sided flow).
+5. **Unknown** — thin data. This is a valid answer, not a failure.
 
-> Catatan jujur: spek awal nulis ambang kategori 3%, tapi mockup v6 yang udah disetujui ngasih label Sector rotation ke BONK padahal kategorinya cuma −2.1%. Jadi default yang dipakai sekarang 2%, dan bisa diubah di satu tempat (`CAUSE_THRESHOLDS` di `packages/core/src/index.ts`).
+> Honest note: the original spec wrote a 3% category threshold, but the approved v6 mockup labels BONK "Sector rotation" even though its category only moved −2.1%. So the working default is 2%, changeable in one place (`CAUSE_THRESHOLDS` in `packages/core/src/index.ts`).
 
-### Confidence (juga dihitung, bukan ditebak)
+### Confidence (also computed, not guessed)
 
-- **High** — ada berita/insight dalam 48 jam DAN (kategori searah ≥ ambang ATAU ada pool baru ≥ $30k).
-- **Medium** — cuma ada data onchain (volume + arus beli/jual, atau kategori searah, atau pool baru).
-- **Low** — cuma harga + likuiditas. Brief-nya dibuka dengan "Limited supporting data."
+- **High** — news/insight in 48h AND (category same direction ≥ threshold OR a new pool ≥ $30k).
+- **Medium** — only onchain data (volume + buy/sell flow, or a same-direction category, or a new pool).
+- **Low** — only price + liquidity. The brief opens with "Limited supporting data."
 
 ---
 
@@ -93,7 +93,7 @@ Ground rule: every number in a brief must already be in the evidence pack. If in
 
 **Free Analyst key for the hackathon:** 500k calls / 500 RPM, for this project only, valid until 31 Dec 2026. Put the key in `.env` (see `.env.example`) and **never commit it**.
 
-> Klaim Analyst key sebelum **12 Des 2026, 23:59 UTC (13 Des 2026, 06:59 WIB)** — form-nya tutup tanggal itu.
+> Claim the Analyst key before **12 Dec 2026, 23:59 UTC (13 Dec 2026, 06:59 WIB)** — the form closes on that date.
 
 ---
 
@@ -113,53 +113,58 @@ No swaps, no Jupiter, no payments of any kind in this project.
 
 ---
 
-## Struktur repo
+## Repo structure
 
 ```
 gerak/
   README.md
-  .env.example            # contoh doang, tanpa nilai asli
+  .env.example            # example only, no real values
   .gitignore              # .env, data/, node_modules, dist
   apps/
-    api/                  # server Node: serve dashboard + /api/*
+    api/                  # Node server: serves the dashboard + /api/*
       src/server.ts       #   static apps/web + /api/health, /api/briefs, /api/packs, /api/pulse, /api/map
       src/scan.ts         #   pnpm scan (dry-run, fixture)
-      src/pulse.ts        #   pnpm pulse (stub, hari ke-7)
-    web/                  # dashboard app-v6, disalin verbatim (HTML/CSS/font)
+      src/pulse.ts        #   pnpm pulse (stub, day 7)
+      src/packs.ts        #   live briefs from data/packs/
+    web/                  # dashboard app-v6, copied verbatim (HTML/CSS/font)
   packages/
-    core/                 # tipe EvidencePack, label, confidence, template writer, number guard
+    core/                 # EvidencePack types, labels, confidence, template writer, number guard
       src/index.ts
-  fixtures/               # pack contoh: pixel, bonk, orbit + pulse-top5 + map
+      src/live.ts         #   live scanner + pack builder
+      src/livemap.ts      #   live map groups (pure)
+  fixtures/               # example packs: pixel, bonk, orbit + pulse-top5 + map
 ```
 
-## Demo 2:30 (buat juri)
+## Demo 2:30 (for the judges)
 
-`pnpm demo` → buka http://127.0.0.1:3000 → Landing → Live (buka brief PIXEL: trigger, pool baru, kategori nggak ikut gerak, insights kosong, sitasi) → Ask ("why did BONK drop?") → Map + Pulse (download/copy, GERAK nggak nge-post) → Arena (kunci tebakan dulu, baru bukti dibuka) → tombol Publish (memo unsigned, dry-run).
+`pnpm demo` → open http://127.0.0.1:3000 → Landing → Live (open the PIXEL brief: trigger, new pool, category not moving, empty insights, citations) → Ask ("why did BONK drop?") → Map + Pulse (download/copy, GERAK never posts) → Arena (lock your guess first, then the evidence opens) → Publish button (unsigned memo, dry-run).
 
 ---
 
-## Status milestone 1 (4 Des 2026)
+## Milestone 1 status (4 Dec 2026)
 
-Selesai: repo scaffold, dashboard app-v6 verbatim, server + API fixture, core (label/confidence/template/number guard), fixture PIXEL/BONK/ORBIT + Pulse top-5 + Map, `pnpm demo`/`scan` jalan, README ini.
+Done: repo scaffold, dashboard app-v6 verbatim, server + fixture API, core (label/confidence/template writer/number guard), fixtures PIXEL/BONK/ORBIT + Pulse top-5 + Map, `pnpm demo`/`scan` work, this README.
 
-## Status milestone 2 (4 Des 2026)
+## Milestone 2 status (4 Dec 2026)
 
-Selesai: client CoinGecko (`packages/core/src/coingecko.ts` — header `x-cg-pro-api-key`, timeout 15 dtk, retry 429 hormat `Retry-After`, key tidak pernah masuk log/error) + scanner live (`packages/core/src/live.ts` — trending pools 1h/6h/24h, new pools, top gainers/losers + cek Solana via `/coins/{id}`; floor reserve ≥ $30k / vol h24 ≥ $20k, skip honeypot/NSFW, dedup 120 mnt kecuali gerak lagi ≥ 10%, maks 5 brief/poll, prioritas |1h| → |6h| → |24h|) + evidence pack 2a–2i (`data/packs/{mint}-{iso}.json`, `sources[]` catat tiap HTTP call, insights/news kosong dicatat "empty", bukan dikarang) + server mode `--live` (satu scan saat startup, `POST /api/scan` buat ulang; kalau scan gagal, feed live kosong — tidak pernah fallback ke fixture) + 32 unit test (`pnpm test`).
+Done: CoinGecko client (`packages/core/src/coingecko.ts` — header `x-cg-pro-api-key`, 15s timeout, 429 retry honoring `Retry-After`, key never in logs/errors) + live scanner (`packages/core/src/live.ts` — trending pools 1h/6h/24h, new pools, top gainers/losers + Solana check via `/coins/{id}`; floors reserve ≥ $30k / vol h24 ≥ $20k, skip honeypot/NSFW, dedup 60 min unless it moves again ≥ 20%, max 5 briefs/poll, priority |1h| → |6h| → |24h|) + evidence pack 2a–2i (`data/packs/{mint}-{iso}.json`, `sources[]` records every HTTP call, empty insights/news recorded as "empty", never invented) + server `--live` mode (one scan at startup, `POST /api/scan` to re-run; if the scan fails, the live feed is empty — never falls back to fixtures) + 32 unit tests (`pnpm test`).
 
-Cara live (butuh Analyst key di `.env` laptop, `COINGECKO_API_KEY`, file `.env` sudah di `.gitignore` — jangan commit, jangan paste di chat):
+How to go live (needs the Analyst key in the laptop's `.env`, `COINGECKO_API_KEY`, `.env` already in `.gitignore` — never commit it, never paste it in chat):
 
 ```bash
-pnpm scan --live            # satu putaran scan live, brief dicetak + pack disimpan di data/packs/
-pnpm scan --live --mint <alamat-mint>   # "Explain this mint" — size rule dilewati, honeypot tetap di-skip
-pnpm dev --live             # dashboard + API sajikan brief live (bukan fixture)
+pnpm scan --live            # one live scan cycle, briefs printed + packs saved to data/packs/
+pnpm scan --live --mint <mint-address>   # "Explain this mint" — size rules skipped, honeypots still skipped
+pnpm dev --live             # dashboard + API serve live briefs (not fixtures)
 ```
 
-Tanpa `--live`, semuanya tetap dry-run fixture seperti milestone 1. Tanpa key, `--live` gagal tertutup (exit 2, pesan jelas). Signing tetap dry-run — server tidak pernah sign; memo di-sign user di wallet-nya sendiri (hari ke-6).
+Without `--live`, everything stays dry-run fixture like milestone 1. Without a key, `--live` fails closed (exit 2, clear message). Signing stays dry-run — the server never signs; the user signs the memo in their own wallet (day 6).
 
-Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API). Map sudah nyambung ke `/api/map` (bubble map v7, dirender dari data). Live run pertama 4 Des 13:39 WIB BERHASIL dari laptop (Ping OK, 71 kandidat, 2 brief asli: Jesus +2402,2% dan QEPE −26,8%; 151 call, 67,2 dtk).
+Not yet: Pulse PNG rendering (stub), memo publish via wallet (the button in the mockup is still static), Arena interactive (the page still shows the mockup, not wired to the API). Live, Map and Ask already render from the API (`/api/briefs`, `/api/map`). First live run 4 Dec 13:39 WIB SUCCEEDED from the laptop (Ping OK, 71 candidates, 2 real briefs: Jesus +2402.2% and QEPE −26.8%; 151 calls, 67.2s).
 
-Perbaikan 4 Des sore (setelah live run pertama): (1) insights/news selalu dipanggil — tanpa `coin_id` untuk token unlisted (feed umum 48 jam, difilter sebutan simbol/nama), jadi tiap sitasi [n] di brief selalu ada di Sources; (2) format angka: skor 1 desimal, USD `$3.95k`/`$2.1M`, harga 4 digit signifikan, nilai mentah tetap di pack JSON; (3) cross-check harga selisih > 2% → confidence Low + bullet "Price check" di brief; (4) ringkasan scan menjelaskan kenapa cuma N pack yang dibangun (cap 5 brief, batas 10 percobaan, gugur di floor, safety skip, error). 48/48 unit test (`pnpm test`).
+Afternoon fixes, 4 Dec (after the first live run): (1) insights/news always called — without `coin_id` for unlisted tokens (general 48h feed, filtered by symbol/name mentions), so every citation [n] in a brief always exists in Sources; (2) number formatting: score 1 decimal, USD `$3.95k`/`$2.1M`, prices 4 significant digits, raw values stay in the pack JSON; (3) price cross-check differing by > 2% → confidence Low + "Price check" bullet in the brief; (4) the scan summary explains why only N packs were built (5-brief cap, 10-attempt limit, floor filter, safety skips, errors). 48/48 unit tests (`pnpm test`).
 
-Logo di Map (4 Des sore): tiap pack JSON menyimpan `logoUrl` — CoinGecko `image.small` untuk coin listed (diambil dari data yang sudah di-fetch saat scan, tanpa call baru), GeckoTerminal token-info `image_url` untuk unlisted. Bubble map v7 (4 Des sore, ganti treemap): bubble di-pack per pad kategori dengan packer deterministik tanpa dependensi (`apps/web/bubble.js`, d ∝ √volume 24j, tanpa overlap, skala turun otomatis kalau pad penuh); logo di dalam bubble (28–78px ikut ukuran bubble, huruf fallback kalau logo kosong/rusak — lingkaran magenta palet v6, tidak pernah broken image); bubble < 60px cuma tampil logo + caption simbol/% di bawahnya; hover = ring + tooltip (harga 4 digit signifikan, vol 24j, window, chip label); klik = buka brief Live. Fixture map sudah bawa `priceUsd` + `label` per tile (PIXEL $0.00412 New pool, BONK $0.000018 Sector rotation — sama dengan pack-nya; AIXY/xSTOCK fiktif, harganya contoh); `/api/map` live juga kirim keduanya. 70/70 unit test (16 baru buat packer + halaman).
+Map logos (4 Dec afternoon): every pack JSON stores `logoUrl` — CoinGecko `image.small` for listed coins (taken from data already fetched during the scan, no new calls), GeckoTerminal token-info `image_url` for unlisted ones. Bubble map v7 (4 Dec afternoon, replaces the treemap): bubbles packed per category pad with a deterministic dependency-free packer (`apps/web/bubble.js`, d ∝ √24h volume, no overlap, auto scale-down when a pad is full); logo inside the bubble (28–78px, following bubble size; letter fallback when the logo is missing or broken — magenta circle in the v6 palette, never a broken image); bubbles under 60px show only the logo + a symbol/% caption below; hover = ring + tooltip (price 4 significant digits, 24h vol, window, label chip); click = open the Live brief. The fixture map already carries `priceUsd` + `label` per tile (PIXEL $0.00412 New pool, BONK $0.000018 Sector rotation — same as their packs; AIXY/xSTOCK are fictional, their prices are examples); live `/api/map` sends both too. 70/70 unit tests (16 new for the packer + pages).
 
-Atribusi: "Data provided by CoinGecko · On-chain data provided by GeckoTerminal". Nggak ada logo resmi di UI — cuma teks.
+Fixes batch (4 Dec evening): (1) bubble layout — minimum 10px gap between all bubbles, cluster centered in its pad, collision resolution until no overlap; tooltip placed on the side with free space (right/left/top/bottom), never over another bubble's logo or label; (2) Live page loads briefs from `data/packs/` (newest first, LIVE badge + scan time) and the Map is built from the latest scan's candidates grouped by CoinGecko category — fixtures only without `--live` or when no packs exist; (3) Ask answers from live packs or says no live brief exists for that token; (4) writer wording — holder concentration is no longer called thin liquidity ("Holder concentration: top-10 holders 87.1%", "Thin liquidity" only for low reserve or one-sided flow); (5) re-brief rule — a token briefed in the last 60 min is briefed again only if it moved another 20% or more; (6) all terminal output, comments and docs in English. 93/93 unit tests (`pnpm test`).
+
+Attribution: "Data provided by CoinGecko · On-chain data provided by GeckoTerminal". No official logos in the UI — text only.

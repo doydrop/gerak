@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Live</title>
 <link rel="stylesheet" href="styles.css"/>
+<style>
+/* Live badge (no .pill.live in styles.css) + red % in the headline. */
+.pill.live{color:var(--cg);border-color:rgba(94,230,168,.45);background:rgba(94,230,168,.1)}
+.brief h1 em.dn{color:var(--dn)}
+.btn.copy{cursor:pointer}
+.map-err{padding:24px;font-size:12px;color:var(--muted)}
+</style>
 </head>
 <body class="app-page">
 <div class="app">
@@ -13,12 +20,12 @@
     <a class="brand" href="index.html">GERAK</a>
     <div class="tag">Why did it move?</div>
     <nav class="tabs"><a class="tab on" href="live.html">Live</a><a class="tab" href="map.html">Map</a><a class="tab" href="arena.html">Arena</a><a class="tab" href="pulse.html">Pulse</a><a class="tab" href="ask.html">Ask</a><a class="tab" href="about.html">About</a></nav>
-    <div class="pills">
+    <div class="pills" id="pills">
       <a class="home" href="index.html">← Home</a>
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
     </div>
-    <div class="clock">4 Dec 2026, 18:22 WIB</div>
+    <div class="clock" id="clock">4 Dec 2026, 18:22 WIB</div>
   </header>
   <div class="body">
     <div class="credits">
@@ -30,80 +37,234 @@
     <div class="grid">
       <aside class="card feed">
         <div class="hd"><h2>Sharp moves</h2><span>10% / 1h · $30k</span></div>
-        <a class="listing sel" href="live.html">
-          <div><div class="name">PIXEL</div><div class="pair">PIXEL/SOL · $0.00412</div></div>
-          <div><div class="chg up">+18.4%</div><span class="win">1h · 18:20</span></div>
-          <div class="meta"><span class="chip med">Medium</span><span class="chip new">New pool</span><span class="chip flag">Mint auth. live</span></div>
-        </a>
-        <a class="listing" href="ask.html">
-          <div><div class="name">BONK</div><div class="pair">BONK/SOL · $0.000018</div></div>
-          <div><div class="chg dn">−16.2%</div><span class="win">6h · 17:55</span></div>
-          <div class="meta"><span class="chip med">Medium</span><span class="chip cat">Sector rotation</span></div>
-        </a>
-        <article class="listing">
-          <div><div class="name">ORBIT</div><div class="pair">ORBIT/USDC · $0.071</div></div>
-          <div><div class="chg up">+22.0%</div><span class="win">24h · 16:40</span></div>
-          <div class="meta"><span class="chip low">Low</span><span class="chip low">Unknown</span></div>
-        </article>
-        <div style="margin-top:auto;font-size:10px;color:var(--faint);line-height:1.4;padding-top:6px;border-top:1px solid var(--line)">Watchlist SOL −2.4% · JUP +1.1%<br>Last scan 2 min ago · 14 calls · Agent never signs or spends.</div>
+        <div id="feedList"></div>
+        <div id="feedFoot" style="margin-top:auto;font-size:10px;color:var(--faint);line-height:1.4;padding-top:6px;border-top:1px solid var(--line)"></div>
       </aside>
 
-      <section class="card brief">
-        <div class="kicker">Live · selected brief · fixture sample</div>
-        <h1>PIXEL  <em>+18.4%</em> (1h) on Solana</h1>
-        <p class="sub">$0.00412 · PIXEL/SOL · Raydium · [1]. Move is local, not a sector bounce. Official label: <strong style="color:#ff8be6">New pool</strong>.</p>
-        <div class="chart">
-          <div class="cl">Example 1h series · not live data</div>
-          <div class="cr">▲ last print +18.4%</div>
-          <svg width="100%" height="72" viewBox="0 0 700 72" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="gV4" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5ee6a8" stop-opacity=".35"/><stop offset="100%" stop-color="#c026d3" stop-opacity="0"/></linearGradient>
-              <linearGradient id="lV4" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ff4fd8"/><stop offset="55%" stop-color="#5ee6a8"/><stop offset="100%" stop-color="#c026d3"/></linearGradient>
-            </defs>
-            <path d="M0,52 L40,50 L80,54 L120,48 L200,46 L280,42 L360,36 L440,26 L520,18 L600,12 L700,8 L700,72 L0,72 Z" fill="url(#gV4)"/>
-            <path d="M0,52 L40,50 L80,54 L120,48 L200,46 L280,42 L360,36 L440,26 L520,18 L600,12 L700,8" fill="none" stroke="url(#lV4)" stroke-width="2.2"/>
-          </svg>
-        </div>
-        <div class="stats">
-          <div class="stat"><lab>1h volume</lab><b>$210k</b></div>
-          <div class="stat"><lab>Liquidity</lab><b>$84k</b></div>
-          <div class="stat"><lab>1h flow</lab><b>142 / 61</b></div>
-          <div class="stat"><lab>Confidence</lab><b class="up">Medium</b></div>
-        </div>
-        <div class="tl">
-          <div class="ev"><span class="src">[2]</span><div class="k">Category</div>CoinGecko “Solana Meme” market cap <span class="dn">−2.1%</span> (24h) — not a sector move.</div>
-          <div class="ev p"><span class="src">[3]</span><div class="k">New pool</div>A PIXEL/SOL pool opened 6h ago with $84k liquidity.</div>
-          <div class="ev"><span class="src">[4][5]</span><div class="k">Insights / news</div>No Coin Insights or news for this coin in the last 48 hours.</div>
-          <div class="ev y"><span class="src">[6]</span><div class="k">Safety</div>GT score 68 · mint authority still live · top-10 41.2% · not a honeypot.</div>
-        </div>
-        <div class="acts">
-          <span class="btn cg">Copy draft</span>
-          <span class="btn go">Publish this brief on Solana</span>
-          <span class="note">You sign the memo. Dry-run will not submit.</span>
-        </div>
-      </section>
+      <section class="card brief" id="brief"></section>
 
       <aside class="card ask">
         <div class="hd"><h2>Tanya GERAK</h2><span><a href="ask.html" style="color:var(--st-pt);text-decoration:none">Open Ask →</a></span></div>
-        <div class="msg user"><div class="who">You</div>why did BONK drop?</div>
-        <div class="msg bot">
-          <div class="who">GERAK · template · fixture</div>
-          BONK <span class="dn">−16.2%[1]</span> (6h) to $0.000018[1], with elevated volume in the top BONK/SOL pool[1]. The CoinGecko “Solana Meme” category was <span class="dn">−2.1%[2]</span> (24h), in the same direction, so the official label is <strong>Sector rotation</strong>. No new pool in 48h[3]. No Coin Insights[4] or news[5] in range.
-          <div style="margin-top:6px;font-size:10px;color:var(--faint);line-height:1.4">[1] /onchain/…/tokens/{mint}<br>[2] /coins/categories<br>[3] /onchain/…/new_pools · empty for this mint<br>[4][5] /insights and /news · empty</div>
+        <p class="fact">Ask why a Solana token moved — answered from the same evidence packs as Live, with citations. No numbers are invented.</p>
+        <div class="acts" style="margin-top:auto">
+          <a class="btn go" href="ask.html">Open Ask</a>
         </div>
-        <div class="acts" style="margin-bottom:8px">
-          <span class="btn cg">Copy draft</span>
-          <a class="btn" href="ask.html">Open in Ask</a>
-        </div>
-        <div class="composer">Ask why a Solana token moved… <a class="btn go" href="ask.html" style="padding:5px 10px;margin-left:auto">Ask</a></div>
       </aside>
     </div>
 
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div>GERAK v6 mockup · Long Tail · AI Agents</div>
+    <div id="footMode">GERAK v7 mockup · Long Tail · AI Agents</div>
   </footer>
 </div>
+<script type="module">
+import { fmtUsd, fmtPrice, chipClassFor } from "./bubble.js";
+
+const feedList = document.getElementById("feedList");
+const feedFoot = document.getElementById("feedFoot");
+const briefEl = document.getElementById("brief");
+const pills = document.getElementById("pills");
+const clock = document.getElementById("clock");
+const footMode = document.getElementById("footMode");
+
+function signedPct(n) {
+  return (n < 0 ? "−" : "+") + Math.abs(n).toFixed(1) + "%";
+}
+
+function fmtTimeWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso));
+}
+
+function fmtDateWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso)).replace(",", "") + " WIB";
+}
+
+function confChip(conf) {
+  return conf === "High" ? "ok" : conf === "Medium" ? "med" : "low";
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function parseBullet(text) {
+  const cites = [...text.matchAll(/\[(\d+)\]/g)].map((m) => `[${m[1]}]`);
+  const clean = text.replace(/\s*\[\d+\]/g, "").trim();
+  const dash = clean.indexOf(" — ");
+  const label = dash > 0 ? clean.slice(0, dash) : "Note";
+  const body = dash > 0 ? clean.slice(dash + 3) : clean;
+  return { label, body, src: cites.join("") };
+}
+
+function sparkline(changesPct, triggerChangePct) {
+  // Honest sparkline: the pack's own window changes (24h -> 5m), not a
+  // price series. Only drawn when 2+ windows exist.
+  const pts = [];
+  for (const k of ["h24", "h6", "h1", "m5"]) {
+    if (changesPct[k] !== undefined) pts.push(changesPct[k]);
+  }
+  if (pts.length < 2) return null;
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const span = max - min || 1;
+  const W = 700;
+  const H = 72;
+  const coords = pts.map((v, i) => [
+    Math.round((i * W) / (pts.length - 1)),
+    // Keep the line below the label row (labels sit at top:4px, ~8px text).
+    Math.round(64 - ((v - min) / span) * 44),
+  ]);
+  const line = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
+  const area = `${line} L${W},${H} L0,${H} Z`;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", "72");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="gV4" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5ee6a8" stop-opacity=".35"/><stop offset="100%" stop-color="#c026d3" stop-opacity="0"/></linearGradient>
+      <linearGradient id="lV4" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ff4fd8"/><stop offset="55%" stop-color="#5ee6a8"/><stop offset="100%" stop-color="#c026d3"/></linearGradient>
+    </defs>
+    <path d="${area}" fill="url(#gV4)"/>
+    <path d="${line}" fill="none" stroke="url(#lV4)" stroke-width="2.2"/>`;
+  return svg;
+}
+
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  btn.textContent = "Copied ✓";
+  setTimeout(() => { btn.textContent = "Copy draft"; }, 1500);
+}
+
+function renderBrief(b, live) {
+  briefEl.replaceChildren();
+  const kicker = el("div", "kicker", live ? "Live · selected brief" : "Live · selected brief · example data");
+  const h1 = document.createElement("h1");
+  h1.append(document.createTextNode(`${b.symbol} `));
+  const em = el("em", b.changePct >= 0 ? "up" : "dn", signedPct(b.changePct));
+  h1.append(em, document.createTextNode(` (${b.window}) on Solana`));
+  const sub = el("p", "sub", b.priceLine);
+
+  const chart = el("div", "chart");
+  const svg = sparkline(b.changesPct ?? {}, b.changePct);
+  if (svg) {
+    chart.append(el("div", "cl", "Window changes · from the pack"));
+    chart.append(el("div", "cr", `▲ trigger ${signedPct(b.changePct)}`));
+    chart.appendChild(svg);
+  } else {
+    chart.append(el("div", "cl", "No multi-window series in this pack"));
+  }
+
+  const stats = el("div", "stats");
+  const stat = (label, value, cls) => {
+    const s = el("div", "stat");
+    s.append(el("lab", "", label));
+    s.append(el("b", cls ?? "", value));
+    return s;
+  };
+  stats.append(
+    stat("1h volume", b.liquidity?.volumeUsdH1 !== undefined ? fmtUsd(b.liquidity.volumeUsdH1) : "—"),
+    stat("Liquidity", fmtUsd(b.liquidity?.reserveUsd ?? 0)),
+    stat("1h flow", b.liquidity?.txnsH1 ? `${b.liquidity.txnsH1.buys} / ${b.liquidity.txnsH1.sells}` : "—"),
+    stat("Confidence", b.confidence, b.confidence === "Low" ? "dn" : "up"),
+  );
+
+  const tl = el("div", "tl");
+  for (const bullet of b.bullets ?? []) {
+    const { label, body, src } = parseBullet(bullet);
+    const ev = el("div", "ev" + (label === "New pool" ? " p" : label === "Safety" || label === "Price check" ? " y" : ""));
+    if (src) ev.append(el("span", "src", src));
+    ev.append(el("div", "k", label));
+    ev.append(document.createTextNode(body));
+    tl.appendChild(ev);
+  }
+
+  const acts = el("div", "acts");
+  const copy = el("button", "btn cg copy", "Copy draft");
+  copy.type = "button";
+  copy.addEventListener("click", () => copyText(b.xDraft, copy));
+  const pub = el("span", "btn go", "Publish this brief on Solana");
+  const note = el("span", "note", "You sign the memo. Dry-run will not submit.");
+  acts.append(copy, pub, note);
+
+  briefEl.append(kicker, h1, sub, chart, stats, tl, acts);
+}
+
+function renderFeed(briefs, live, scanTime) {
+  feedList.replaceChildren();
+  briefs.forEach((b, i) => {
+    const a = el("a", "listing" + (i === 0 ? " sel" : ""));
+    a.href = "#";
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      feedList.querySelectorAll(".listing").forEach((x) => x.classList.remove("sel"));
+      a.classList.add("sel");
+      renderBrief(b, live);
+    });
+    const left = el("div");
+    left.append(el("div", "name", b.symbol));
+    left.append(el("div", "pair", `${b.pair} · ${fmtPrice(b.priceUsd)}`));
+    const right = el("div");
+    right.append(el("div", "chg " + (b.changePct >= 0 ? "up" : "dn"), signedPct(b.changePct)));
+    right.append(el("span", "win", `${b.window} · ${fmtTimeWib(b.detectedAtUtc)}`));
+    const meta = el("div", "meta");
+    meta.append(el("span", "chip " + confChip(b.confidence), b.confidence));
+    meta.append(el("span", "chip " + chipClassFor(b.label), b.label));
+    a.append(left, right, meta);
+    feedList.appendChild(a);
+  });
+  feedFoot.textContent = live && scanTime
+    ? `Last scan ${fmtTimeWib(scanTime)} WIB · ${briefs.length} briefs · Agent never signs or spends.`
+    : `Example data · ${briefs.length} briefs · Agent never signs or spends.`;
+}
+
+fetch("/api/briefs")
+  .then((r) => r.json())
+  .then((data) => {
+    const live = data.source === "live" && !data.exampleData;
+    const briefs = data.briefs ?? [];
+    if (live) {
+      pills.replaceChildren();
+      pills.append(el("a", "home", "← Home"));
+      pills.children[0].href = "index.html";
+      pills.append(el("span", "pill live", "LIVE"));
+      if (data.scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(data.scanTime)} WIB`));
+      clock.textContent = fmtDateWib(data.scanTime);
+      footMode.textContent = "GERAK v0.1.0 · Long Tail · AI Agents";
+    }
+    if (briefs.length === 0) {
+      feedList.append(el("div", "map-err", "No briefs yet."));
+      briefEl.append(el("div", "map-err", "No briefs yet — the next scan will fill this feed."));
+      return;
+    }
+    renderFeed(briefs, live, data.scanTime);
+    renderBrief(briefs[0], live);
+  })
+  .catch(() => {
+    feedList.append(el("div", "map-err", "Live feed failed to load. Try reloading the page."));
+    briefEl.append(el("div", "map-err", "Live feed failed to load. Try reloading the page."));
+  });
+</script>
 </body>
 </html>

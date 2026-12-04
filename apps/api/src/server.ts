@@ -13,14 +13,15 @@ import { fileURLToPath } from "node:url";
 import {
   loadAllFixtures,
   renderBriefTemplate,
-  computeCauseLabel,
-  computeConfidence,
   formatWib,
   CgClient,
   runLiveScan,
+  buildMapGroups,
   type EvidencePack,
+  type MapCandidate,
 } from "@gerak/core";
 import { loadEnvFile, coingeckoApiKey } from "./env.js";
+import { loadLivePackBriefs, loadLivePacks, packToBrief } from "./packs.js";
 
 const __dirname = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const WEB_DIR = resolve(__dirname, "../../web");
@@ -42,26 +43,33 @@ let liveCalls = 0;
 let lastScanAt: string | null = null;
 let lastScanError: string | null = null;
 let client: CgClient | null = null;
+// The latest scan's map data (candidates + sector %) — the live Map is
+// built from the scan, not from the packs alone.
+let liveMapCandidates: MapCandidate[] = [];
+let liveCategoryChanges: Record<string, number | null> = {};
+const PACKS_DIR = resolve(ROOT_DIR, "data/packs");
 
 async function runScan(): Promise<void> {
   if (!client) return;
   try {
     const res = await runLiveScan(client, {
-      packsDir: resolve(ROOT_DIR, "data/packs"),
+      packsDir: PACKS_DIR,
       statePath: resolve(ROOT_DIR, "data/state.json"),
     });
     livePacks = res.packs;
     liveCalls = res.liveCalls;
     lastScanAt = new Date().toISOString();
     lastScanError = null;
+    liveMapCandidates = res.mapCandidates;
+    liveCategoryChanges = res.categoryChanges;
     console.log(
-      `GERAK live scan: ${res.briefs.length} brief baru (${res.discovered} kandidat, ${res.liveCalls} API calls, ${(res.durationMs / 1000).toFixed(1)}s).`,
+      `GERAK live scan: ${res.briefs.length} new briefs (${res.discovered} candidates, ${res.liveCalls} API calls, ${(res.durationMs / 1000).toFixed(1)}s).`,
     );
     for (const s of res.skipped) console.log(`  skip ${s.symbol}: ${s.reason}`);
   } catch (err) {
     // Key-free message (endpoint + status only). Keep serving the dashboard.
     lastScanError = err instanceof Error ? err.message : String(err);
-    console.error(`GERAK live scan GAGAL: ${lastScanError}`);
+    console.error(`GERAK live scan FAILED: ${lastScanError}`);
   }
 }
 
@@ -87,26 +95,18 @@ function currentPacks(): EvidencePack[] {
 }
 
 function briefs() {
-  return currentPacks().map((p) => {
-    const b = renderBriefTemplate(p);
-    return {
-      mint: p.event.mint,
-      symbol: p.event.symbol,
-      pair: p.event.pair,
-      dex: p.event.dex,
-      priceUsd: p.event.priceUsd,
-      changePct: p.event.triggerChangePct,
-      window: p.event.triggerWindow,
-      detectedAtWib: p.event.detectedAtWib,
-      label: computeCauseLabel(p),
-      confidence: computeConfidence(p),
-      headline: b.headline,
-      priceLine: b.priceLine,
-      bullets: b.bullets,
-      xDraft: b.xDraft,
-      sources: b.sources,
-    };
-  });
+  // Newest first, same order as the live loader (loadLivePackBriefs).
+  return [...currentPacks()]
+    .sort((a, b) => Date.parse(b.event.detectedAtUtc) - Date.parse(a.event.detectedAtUtc))
+    .map(packToBrief);
+}
+
+function liveMap() {
+  return {
+    mode: "live",
+    scanTime: lastScanAt,
+    groups: buildMapGroups(liveMapCandidates, livePacks, liveCategoryChanges),
+  };
 }
 
 function livePulse() {
@@ -129,25 +129,6 @@ function livePulse() {
     note: "Top 5 live Solana moves from the latest scan. Empty slots stay empty — they are not invented.",
     rows,
   };
-}
-
-function liveMap() {
-  const groups = new Map<string, { name: string; sectorChange24h: number | null; tiles: { symbol: string; changePct: number; volumeUsdH24: number; window: string; logoUrl: string | null; priceUsd: number; label: string }[] }>();
-  for (const p of livePacks) {
-    const name = p.categoryCg?.name ?? "Onchain, unlisted";
-    const g = groups.get(name) ?? { name, sectorChange24h: p.categoryCg?.marketCapChange24h ?? null, tiles: [] };
-    g.tiles.push({
-      symbol: p.event.symbol,
-      changePct: p.event.triggerChangePct,
-      volumeUsdH24: p.liquidity.volumeUsdH24,
-      window: p.event.triggerWindow,
-      logoUrl: p.logoUrl ?? null,
-      priceUsd: p.event.priceUsd,
-      label: computeCauseLabel(p),
-    });
-    groups.set(name, g);
-  }
-  return { fixture: false, groups: [...groups.values()] };
 }
 
 function handler(req: IncomingMessage, res: ServerResponse): void {
@@ -176,26 +157,38 @@ function handler(req: IncomingMessage, res: ServerResponse): void {
       });
     }
     if (path === "/api/scan" && req.method === "POST") {
-      if (!LIVE) return sendJson(res, 400, { ok: false, error: "scan hanya jalan di mode --live (pnpm dev --live)" });
+      if (!LIVE) return sendJson(res, 400, { ok: false, error: "scan only runs in --live mode (pnpm dev --live)" });
       void runScan().then(() =>
         sendJson(res, 200, { ok: true, briefs: livePacks.length, liveCalls, lastScanAt, lastScanError }),
       );
       return;
     }
     if (path === "/api/briefs") {
-      return sendJson(res, 200, { source: LIVE ? "live" : "fixtures", exampleData: !LIVE, briefs: briefs() });
+      // Live: briefs from the packs on disk (newest first). No packs yet
+      // (scan found nothing, or the dir is missing) -> fixture briefs,
+      // honestly labeled as example data.
+      if (LIVE) {
+        const live = loadLivePackBriefs(PACKS_DIR);
+        if (live.length > 0) {
+          return sendJson(res, 200, { source: "live", exampleData: false, scanTime: lastScanAt, briefs: live });
+        }
+      }
+      return sendJson(res, 200, { source: "fixtures", exampleData: true, scanTime: lastScanAt, briefs: briefs() });
     }
     if (path === "/api/packs") {
+      // Live: every pack on disk (all scans), not just the latest scan.
+      const packs = LIVE ? loadLivePacks(PACKS_DIR) : fixturePacks;
       return sendJson(res, 200, {
         source: LIVE ? "live" : "fixtures",
         exampleData: !LIVE,
-        packs: currentPacks().map((p) => ({ symbol: p.event.symbol, mint: p.event.mint })),
+        packs: packs.map((p) => ({ symbol: p.event.symbol, mint: p.event.mint })),
       });
     }
     const packMatch = path.match(/^\/api\/packs\/([A-Za-z0-9]+)$/);
     if (packMatch) {
       const key = packMatch[1].toLowerCase();
-      const found = currentPacks().find(
+      const pool = LIVE ? loadLivePacks(PACKS_DIR) : fixturePacks;
+      const found = pool.find(
         (p) => p.event.symbol.toLowerCase() === key || p.event.mint.toLowerCase() === key,
       );
       if (!found) return sendJson(res, 404, { ok: false, error: `no ${LIVE ? "live" : "fixture"} pack for ${packMatch[1]}` });
@@ -205,7 +198,7 @@ function handler(req: IncomingMessage, res: ServerResponse): void {
       return sendJson(res, 200, LIVE ? livePulse() : { source: "fixtures", exampleData: true, ...pulseFixture });
     }
     if (path === "/api/map") {
-      return sendJson(res, 200, LIVE ? liveMap() : { source: "fixtures", exampleData: true, ...mapFixture });
+      return sendJson(res, 200, LIVE ? liveMap() : { mode: "demo", ...mapFixture });
     }
     return sendJson(res, 404, { ok: false, error: "unknown api route" });
   }
@@ -228,19 +221,19 @@ async function main(): Promise<void> {
     const apiKey = coingeckoApiKey();
     if (!apiKey) {
       console.error(
-        "GERAK server --live: COINGECKO_API_KEY tidak ditemukan.\n" +
-          "Isi di .env (lihat .env.example) — JANGAN paste key di chat.\n" +
-          "Lalu jalankan lagi: pnpm dev --live",
+        "GERAK server --live: COINGECKO_API_KEY not found.\n" +
+          "Put it in .env (see .env.example) — NEVER paste a key in chat.\n" +
+          "Then run again: pnpm dev --live",
       );
       process.exit(2);
     }
     client = new CgClient({ apiKey });
-    console.log("GERAK v0.1.0 — mode: live (dry-run default untuk signing)");
-    console.log("Menjalankan satu live scan dulu (CoinGecko + GeckoTerminal, network: solana)...");
+    console.log("GERAK v0.1.0 — mode: live (signing stays dry-run by default)");
+    console.log("Running one live scan first (CoinGecko + GeckoTerminal, network: solana)...");
     await runScan();
   } else {
     console.log(`GERAK v0.1.0 — mode: ${MODE} (dry-run default)`);
-    console.log("Source: fixtures only — contoh, bukan live run. 0 live CoinGecko calls.");
+    console.log("Source: fixtures only — example data, not a live run. 0 live CoinGecko calls.");
   }
 
   const server = createServer(handler);
@@ -248,8 +241,8 @@ async function main(): Promise<void> {
     console.log(`Landing:  http://127.0.0.1:${PORT}/`);
     console.log(`Live:     http://127.0.0.1:${PORT}/live.html`);
     console.log(`API:      http://127.0.0.1:${PORT}/api/health`);
-    if (LIVE) console.log(`Live calls sejauh ini: ${liveCalls}. Signing tetap dry-run (user yang sign).`);
-    console.log("Agent tidak pegang private key, tidak sign, tidak trade.");
+    if (LIVE) console.log(`Live calls so far: ${liveCalls}. Signing stays dry-run (you sign).`);
+    console.log("The agent holds no private key, signs nothing, trades nothing.");
   });
 }
 

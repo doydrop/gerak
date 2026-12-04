@@ -8,6 +8,9 @@
 export const TINY_MAX_D = 60; // bubbles smaller than this: logo only, symbol + % as a caption below
 export const CAPTION_PX = 24; // vertical space a tiny bubble's caption needs below it
 export const DIAMETER_K = 0.179; // bubble diameter px = K * sqrt(24h volume USD)
+export const BUBBLE_GAP_PX = 10; // minimum edge-to-edge gap between bubbles
+export const TIP_W = 168; // tooltip width (matches the .tip CSS)
+export const TIP_H = 96; // tooltip height (approx. — name + price + vol line)
 
 /** Pad rects in stage coordinates, from the v7 mockup. */
 export const PAD_RECTS = {
@@ -95,36 +98,89 @@ function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
+/** Edge-to-edge gap between two circles (negative = overlap). */
+export function edgeGap(a, b) {
+  return dist(a.x, a.y, b.x, b.y) - a.r - b.r;
+}
+
+/**
+ * Push overlapping / too-close circles apart until every pair has at least
+ * `gap` px between edges. `placed` is mutated in place (each {x, y, r,
+ * extraBottom?}). Up to 50 passes; each pass pushes every violating pair
+ * apart along its center axis by half the shortfall, then clamps each
+ * circle back inside the rect. Returns true when a full pass finds no
+ * violation. Deterministic: fixed pair order, no randomness.
+ */
+export function resolveCollisions(placed, rect, gap = BUBBLE_GAP_PX) {
+  const clamp = (c) => {
+    const eb = c.extraBottom ?? 0;
+    c.x = Math.max(rect.x + c.r, Math.min(rect.x + rect.w - c.r, c.x));
+    c.y = Math.max(rect.y + c.r, Math.min(rect.y + rect.h - c.r - eb, c.y));
+  };
+  for (let pass = 0; pass < 50; pass++) {
+    let clean = true;
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i];
+        const b = placed[j];
+        const d = dist(a.x, a.y, b.x, b.y);
+        const need = a.r + b.r + gap;
+        if (d >= need - 1e-9) continue;
+        clean = false;
+        let ux = (b.x - a.x) / (d || 1);
+        let uy = (b.y - a.y) / (d || 1);
+        if (d === 0) {
+          ux = 1;
+          uy = 0;
+        }
+        const push = (need - d) / 2;
+        a.x -= ux * push;
+        a.y -= uy * push;
+        b.x += ux * push;
+        b.y += uy * push;
+        clamp(a);
+        clamp(b);
+      }
+    }
+    if (clean) return true;
+  }
+  return false;
+}
+
 /**
  * Pack circles inside a rect. items: [{ r, extraBottom? }] — extraBottom is
- * the space a tiny bubble's caption needs below it. Returns the placed
- * circles as [{ x, y, r }] (centers, same order as the input) or null when
- * they cannot fit at this scale. Deterministic: same input, same output.
+ * the space a tiny bubble's caption needs below it. Every pair keeps at
+ * least BUBBLE_GAP_PX between edges (effective radius r + GAP/2 in every
+ * distance check). Returns the placed circles as [{ x, y, r }] (centers,
+ * same order as the input) or null when they cannot fit at this scale.
+ * After placement the whole cluster is centered in the pad (bounding box
+ * center -> pad center). Deterministic: same input, same output.
  * Largest first at the pad center, then each next circle at the closest valid
  * spot tangent to two placed circles (or one circle + a wall), with a coarse
  * grid scan as fallback.
  */
 export function packCircles(items, rect) {
   const order = items.map((it, i) => ({ ...it, i })).sort((a, b) => b.r - a.r || a.i - b.i);
-  const placed = new Map(); // index -> { x, y, r }
+  const placed = new Map(); // index -> { x, y, r, extraBottom }
   const cx0 = rect.x + rect.w / 2;
   const cy0 = rect.y + rect.h / 2;
+  const eff = (r) => r + BUBBLE_GAP_PX / 2;
 
   function fits(x, y, r, extraBottom, ignore) {
     if (x - r < rect.x || x + r > rect.x + rect.w) return false;
     if (y - r < rect.y || y + r + (extraBottom ?? 0) > rect.y + rect.h) return false;
     for (const [j, c] of placed) {
       if (j === ignore) continue;
-      if (dist(x, y, c.x, c.y) < r + c.r - 1e-9) return false;
+      if (dist(x, y, c.x, c.y) < eff(r) + eff(c.r) - 1e-9) return false;
     }
     return true;
   }
 
   function tangentPoints(a, b, r) {
-    // Points at distance a.r + r from a and b.r + r from b.
+    // Points at distance a.r + r + GAP from a and b.r + r + GAP from b.
     const d = dist(a.x, a.y, b.x, b.y);
-    const r1 = a.r + r;
-    const r2 = b.r + r;
+    const r1 = eff(a.r) + eff(r);
+    const r2 = eff(b.r) + eff(r);
     if (d > r1 + r2 || d < Math.abs(r1 - r2) || d === 0) return [];
     const ex = (b.x - a.x) / d;
     const ey = (b.y - a.y) / d;
@@ -143,7 +199,7 @@ export function packCircles(items, rect) {
     const extraBottom = item.extraBottom ?? 0;
     if (placed.size === 0) {
       if (r * 2 > rect.w || r * 2 + extraBottom > rect.h) return null;
-      placed.set(item.i, { x: cx0, y: cy0, r });
+      placed.set(item.i, { x: cx0, y: cy0, r, extraBottom });
       continue;
     }
     const placedList = [...placed.values()];
@@ -162,7 +218,7 @@ export function packCircles(items, rect) {
       ];
       for (const w of walls) {
         const dx = w.x - c.x;
-        const need = c.r + r;
+        const need = eff(c.r) + eff(r);
         if (Math.abs(dx) > need) continue;
         const dy = Math.sqrt(Math.max(0, need * need - dx * dx));
         candidates.push({ x: w.x, y: c.y + dy });
@@ -187,15 +243,50 @@ export function packCircles(items, rect) {
       }
     }
     if (!best) return null;
-    placed.set(item.i, { x: best.x, y: best.y, r });
+    placed.set(item.i, { x: best.x, y: best.y, r, extraBottom });
   }
-  return items.map((_, i) => placed.get(i));
+
+  // Center the cluster: translate so the bounding box (true radii, captions
+  // included) is centered on the pad. A centered smaller box always stays
+  // inside the pad, but verify anyway — a failure means scale down.
+  const circles = [...placed.values()];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const c of circles) {
+    minX = Math.min(minX, c.x - c.r);
+    maxX = Math.max(maxX, c.x + c.r);
+    minY = Math.min(minY, c.y - c.r);
+    maxY = Math.max(maxY, c.y + c.r + (c.extraBottom ?? 0));
+  }
+  const dx = cx0 - (minX + maxX) / 2;
+  const dy = cy0 - (minY + maxY) / 2;
+  for (const c of circles) {
+    c.x += dx;
+    c.y += dy;
+  }
+  for (const c of circles) {
+    if (
+      c.x - c.r < rect.x - 1e-9 ||
+      c.x + c.r > rect.x + rect.w + 1e-9 ||
+      c.y - c.r < rect.y - 1e-9 ||
+      c.y + c.r + (c.extraBottom ?? 0) > rect.y + rect.h + 1e-9
+    ) {
+      return null;
+    }
+  }
+  return items.map((_, i) => {
+    const c = placed.get(i);
+    return { x: c.x, y: c.y, r: c.r };
+  });
 }
 
 /**
  * Lay out one group's bubbles inside its pad. tiles: [{ volumeUsdH24, ... }]
  * (any order — the packer sorts by size). Returns [{ x, y, d, tiny }] in the
- * input order, or null when even a 40% scale does not fit.
+ * input order, or null when even a 40% scale does not fit. Each scale
+ * attempt also runs resolveCollisions as a safety net.
  */
 export function packBubbles(tiles, pad) {
   const rect = { x: pad.x + 8, y: pad.y + 28, w: pad.w - 16, h: pad.h - 36 };
@@ -205,9 +296,149 @@ export function packBubbles(tiles, pad) {
       return { r: d / 2, extraBottom: d < TINY_MAX_D ? CAPTION_PX : 0, d };
     });
     const placed = packCircles(items, rect);
-    if (placed) {
-      return placed.map((p, i) => ({ x: p.x, y: p.y, d: items[i].d, tiny: items[i].d < TINY_MAX_D }));
+    if (!placed) continue;
+    const withBottom = placed.map((p, i) => ({ ...p, extraBottom: items[i].extraBottom }));
+    if (!resolveCollisions(withBottom, rect)) continue;
+    // packCircles centers the cluster in the inner rect, which sits 10px
+    // below the pad center (28px header clearance on top, 8px at the
+    // bottom). Re-center on the PAD center instead, as long as every bubble
+    // still clears the header (stays inside the inner rect); otherwise keep
+    // the inner-rect centering. A pure translation preserves the gaps.
+    const padCx = pad.x + pad.w / 2;
+    const padCy = pad.y + pad.h / 2;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of withBottom) {
+      minX = Math.min(minX, c.x - c.r);
+      maxX = Math.max(maxX, c.x + c.r);
+      minY = Math.min(minY, c.y - c.r);
+      maxY = Math.max(maxY, c.y + c.r + (c.extraBottom ?? 0));
     }
+    const dx = padCx - (minX + maxX) / 2;
+    const dy = padCy - (minY + maxY) / 2;
+    const shifted = withBottom.every(
+      (c) =>
+        c.x + dx - c.r >= rect.x - 1e-9 &&
+        c.x + dx + c.r <= rect.x + rect.w + 1e-9 &&
+        c.y + dy - c.r >= rect.y - 1e-9 &&
+        c.y + dy + c.r + (c.extraBottom ?? 0) <= rect.y + rect.h + 1e-9,
+    );
+    if (shifted) {
+      for (const c of withBottom) {
+        c.x += dx;
+        c.y += dy;
+      }
+    }
+    return withBottom.map((p, i) => ({ x: p.x, y: p.y, d: items[i].d, tiny: items[i].d < TINY_MAX_D }));
   }
   return null;
+}
+
+// ------------------------------------------------------ tooltip placement
+
+/** Logo rect of a placed bubble (logoSizeFor(d) circle, centered). */
+export function logoRect(b) {
+  const s = logoSizeFor(b.d);
+  return { x: b.x - s / 2, y: b.y - s / 2, w: s, h: s };
+}
+
+/**
+ * Label rect of a placed bubble (approximate). Big bubbles: the symbol + %
+ * text under the logo, inside the bubble. Tiny bubbles: the caption below
+ * the bubble.
+ */
+export function labelRect(b) {
+  if (b.tiny) {
+    return { x: b.x - 30, y: b.y + b.d / 2 + 5, w: 60, h: 22 };
+  }
+  const ls = logoSizeFor(b.d);
+  return { x: b.x - b.d * 0.35, y: b.y + ls / 2 - 6, w: b.d * 0.7, h: 30 };
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+function overlapArea(a, b) {
+  if (!rectsOverlap(a, b)) return 0;
+  return (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+}
+
+/**
+ * Place a tooltip for one bubble so it never covers another bubble's logo
+ * or label. Candidates: right, left, top, bottom (that tie-break order),
+ * each with small slides to dodge a neighbour. Score is computed on the
+ * candidate's NATURAL rect (before clamping): the overlap area with other
+ * bubbles' logo/label rects dominates — a tooltip that covers a
+ * neighbour's logo is always worse than one that needs clamping back
+ * inside the stage, so the overlap term outweighs the 1000 penalty for a
+ * natural position outside the stage. (The plain "1000 + area" sum would
+ * pick a 694px² overlap over a clean clamped spot, which reintroduces the
+ * covered-logo bug this fixes.) Among equal scores the first candidate in
+ * iteration order wins (right, left, top, bottom, then smallest slide).
+ * The winning position is then clamped inside the stage as a final safety
+ * net. Returns { side, x, y } (top-left, stage coords).
+ */
+export function placeTooltip(bubble, others, stage) {
+  const d = bubble.d;
+  const blockers = others.flatMap((o) => [logoRect(o), labelRect(o)]);
+  const slides = [0, -TIP_W / 4, TIP_W / 4];
+  const vSlides = [0, -TIP_H / 4, TIP_H / 4];
+  const candidates = [];
+  for (const s of vSlides) {
+    candidates.push({ side: "right", x: bubble.x + d / 2 + 14, y: bubble.y - TIP_H / 2 + s });
+  }
+  for (const s of vSlides) {
+    candidates.push({ side: "left", x: bubble.x - d / 2 - 14 - TIP_W, y: bubble.y - TIP_H / 2 + s });
+  }
+  for (const s of slides) {
+    candidates.push({ side: "top", x: bubble.x - TIP_W / 2 + s, y: bubble.y - d / 2 - 14 - TIP_H });
+  }
+  for (const s of slides) {
+    candidates.push({ side: "bottom", x: bubble.x - TIP_W / 2 + s, y: bubble.y + d / 2 + 14 });
+  }
+  let best = null;
+  let bestScore = Infinity;
+  for (const cand of candidates) {
+    const rect = { x: cand.x, y: cand.y, w: TIP_W, h: TIP_H };
+    const outside = rect.x < 0 || rect.y < 0 || rect.x + TIP_W > stage.w || rect.y + TIP_H > stage.h;
+    let overlap = 0;
+    for (const bl of blockers) overlap += overlapArea(rect, bl);
+    // Overlap dominates: a clean clamped spot beats any covered logo.
+    const score = overlap * 1e6 + (outside ? 1000 : 0);
+    if (score < bestScore - 1e-9) {
+      bestScore = score;
+      best = { side: cand.side, x: cand.x, y: cand.y };
+    }
+  }
+  // Final safety: the winner must render inside the stage.
+  best.x = Math.max(0, Math.min(stage.w - TIP_W, best.x));
+  best.y = Math.max(0, Math.min(stage.h - TIP_H, best.y));
+  return best;
+}
+
+// ------------------------------------------------------------ pad layout
+
+/**
+ * Dynamic pad grid for the live map: pads fill the stage, 12px gaps.
+ * n=1 fills the whole stage. Returns [{ name, x, y, w, h }] in input order.
+ */
+export function layoutPads(groupNames, stageW, stageH) {
+  const n = groupNames.length;
+  if (n === 0) return [];
+  const GAP = 12;
+  if (n === 1) {
+    return [{ name: groupNames[0], x: GAP, y: GAP, w: stageW - 2 * GAP, h: stageH - 2 * GAP }];
+  }
+  const cols = Math.ceil(Math.sqrt((n * stageW) / stageH));
+  const rows = Math.ceil(n / cols);
+  const w = (stageW - (cols + 1) * GAP) / cols;
+  const h = (stageH - (rows + 1) * GAP) / rows;
+  return groupNames.map((name, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    return { name, x: GAP + col * (w + GAP), y: GAP + row * (h + GAP), w, h };
+  });
 }

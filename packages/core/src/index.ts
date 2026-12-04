@@ -122,8 +122,8 @@ export const SIZE_RULES: Record<TriggerWindow, number> = {
   "24h": 20,
 } as const;
 
-export const DEDUP_MINUTES = 120;
-export const REBRIEF_MOVE_PCT = 10;
+export const DEDUP_MINUTES = 60;
+export const REBRIEF_MOVE_PCT = 20;
 export const MAX_BRIEFS_PER_POLL = 5;
 
 export const CAUSE_THRESHOLDS = {
@@ -360,7 +360,10 @@ export function renderBriefTemplate(pack: EvidencePack): Brief {
     newsRefs.length > 0 ? newsRefs.map((n) => `[${n}]`).join("") : ref(infoN);
 
   // When the label is Whale-thin liquidity, state which trigger fired —
-  // otherwise the label is just an assertion.
+  // otherwise the label is just an assertion. Holder concentration is NOT
+  // liquidity: a top-10 trigger is worded as concentration, never as thin
+  // liquidity. "Thin liquidity" is reserved for a low reserve (or a
+  // one-sided flow that exceeds it).
   let thinLine = "";
   if (label === "Whale-thin liquidity") {
     const liq = pack.liquidity;
@@ -368,7 +371,7 @@ export function renderBriefTemplate(pack: EvidencePack): Brief {
     if (liq.reserveUsd < CAUSE_THRESHOLDS.thinReserveUsd)
       thinLine = ` Thin liquidity: reserve ${fmtUsd(liq.reserveUsd)}.`;
     else if (top10 !== null && top10 !== undefined && top10 >= CAUSE_THRESHOLDS.top10Pct)
-      thinLine = ` Thin liquidity: top-10 holders ${top10.toFixed(1)}%.`;
+      thinLine = ` Holder concentration: top-10 holders ${top10.toFixed(1)}%.`;
     else if (liq.volumeUsdH1 !== undefined)
       thinLine = ` Thin liquidity: 1h volume ${fmtUsd(liq.volumeUsdH1)} exceeds reserve, one-sided flow.`;
   }
@@ -505,3 +508,4 @@ export function loadAllFixtures(dir: string): EvidencePack[] {
 
 export * from "./coingecko.js";
 export * from "./live.js";
+export * from "./livemap.js";
