@@ -353,15 +353,24 @@ export function numberGuard(
   const re = /([+-]?\$?\d[\d,]*\.?\d*)\s*([kKmM])?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(draft)) !== null) {
+    // Window labels ("1h", "6h", "24h") and footnote citations ("[1]")
+    // are not figures — skip them.
+    const after = draft[m.index + m[0].length] ?? "";
+    const before = m.index > 0 ? draft[m.index - 1] : "";
+    if (after === "h" || after === "H") continue;
+    if (before === "[" && after === "]") continue;
+    // A number glued to a word ("Top-10", "x10") is a label, not a figure.
+    if (/[A-Za-z]/.test(before)) continue;
+    // A year (2026) is not a figure.
     const raw = m[1].replace(/[$,]/g, "");
     let val = Number(raw);
     if (!Number.isFinite(val)) continue;
     if (m[2]) val *= m[2].toLowerCase() === "k" ? 1_000 : 1_000_000;
-    // A year (2026) or a small count like [1] is not a figure — skip plain
-    // integers that look like years or footnote marks.
     if (Number.isInteger(val) && val >= 1900 && val <= 2100) continue;
     const ok = allowed.some((a) => {
-      const tol = Math.max(0.05, Math.abs(a) * 0.001, 1);
+      // Tight tolerance: 0.05 points for percentage-like values (< 100),
+      // otherwise $1 / 0.1% for large USD amounts and counts.
+      const tol = Math.abs(a) < 100 ? 0.05 : Math.max(1, Math.abs(a) * 0.001);
       return Math.abs(a - val) <= tol;
     });
     if (!ok) bad.push(m[0]);
@@ -395,3 +404,11 @@ export function loadAllFixtures(dir: string): EvidencePack[] {
     .sort()
     .map((f) => loadPack(join(dir, f)));
 }
+
+// ------------------------------------------------------- live (milestone 2)
+// Re-exported here so the API imports one surface ("@gerak/core").
+// live.ts only uses the bindings above inside function bodies, so the
+// circular import is safe (no top-level evaluation use).
+
+export * from "./coingecko.js";
+export * from "./live.js";

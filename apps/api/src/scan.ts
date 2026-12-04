@@ -1,7 +1,10 @@
-// pnpm scan — one scan cycle, dry-run.
-// Milestone 1: replays the recorded fixtures and shows which ones would
-// fire as move events under the floor + size rules. This is EXAMPLE DATA,
-// not a live CoinGecko call. --live refuses until the live scan lands.
+// pnpm scan — one scan cycle.
+// Default (no flag): DRY-RUN fixture replay — example data, no live calls.
+// --live: real CoinGecko + GeckoTerminal calls. Requires COINGECKO_API_KEY
+// in .env (gitignored). Fails closed (exit 2) when the key is missing.
+// --mint <address>: manual "Explain this mint" — bypasses the size rules,
+// still skips honeypots and still builds a full evidence pack.
+// The key is NEVER printed, logged, or committed.
 
 import { resolve } from "node:path";
 import {
@@ -14,49 +17,127 @@ import {
   formatWib,
   FLOORS,
   SIZE_RULES,
+  CgClient,
+  runLiveScan,
 } from "@gerak/core";
+import { loadEnvFile, coingeckoApiKey } from "./env.js";
 
-const args = new Set(process.argv.slice(2));
-if (args.has("--live")) {
-  console.error(
-    "GERAK scan: --live belum diimplementasi (milestone 1: fixture only).\n" +
-      "Live scan butuh COINGECKO_API_KEY di .env dan datang di milestone berikutnya.",
-  );
+const argv = process.argv.slice(2);
+const args = new Set(argv);
+const live = args.has("--live");
+const mintIdx = argv.indexOf("--mint");
+const manualMint = mintIdx >= 0 ? argv[mintIdx + 1] : undefined;
+
+if (manualMint && !live) {
+  console.error("GERAK scan: --mint hanya berlaku dengan --live (pnpm scan --live --mint <address>).");
+  process.exit(2);
+}
+if (manualMint && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(manualMint)) {
+  console.error(`GERAK scan: "${manualMint}" bukan alamat mint Solana yang valid (base58, 32-44 karakter).`);
   process.exit(2);
 }
 
-const dir = resolve(process.cwd(), "fixtures");
-const packs = loadAllFixtures(dir);
-
-console.log("GERAK scan — DRY-RUN · CONTOH / FIXTURE REPLAY");
-console.log("Bukan live CoinGecko call. Tidak ada transaksi, tidak ada signing.");
-console.log(`Waktu: ${formatWib(new Date())}`);
-console.log(`Floor: reserve >= $${FLOORS.reserveUsdMin}, 24h vol >= $${FLOORS.volumeUsdH24Min}`);
-console.log(`Size: 1h >= ${SIZE_RULES["1h"]}% | 6h >= ${SIZE_RULES["6h"]}% | 24h >= ${SIZE_RULES["24h"]}%`);
-console.log("");
-
-let fired = 0;
-for (const p of packs) {
-  const floor = passesLiquidityFloor(p);
-  const win = triggerWindow(p);
-  const label = computeCauseLabel(p);
-  const conf = computeConfidence(p);
-  const brief = renderBriefTemplate(p);
-  const ok = floor.pass && win !== null;
-  if (ok) fired++;
-  console.log(
-    `${ok ? "FIRE " : "skip "} ${p.event.symbol.padEnd(6)} ${p.event.triggerChangePct > 0 ? "+" : ""}${p.event.triggerChangePct.toFixed(1)}% (${p.event.triggerWindow})  floor:${floor.pass ? "ok" : "FAIL (" + floor.reasons.join("; ") + ")"}  trigger:${win ?? "none"}  label:${label}  conf:${conf}`,
-  );
-  if (p.expected && (label !== p.expected.label || conf !== p.expected.confidence)) {
-    console.log(
-      `  !! fixture expects label=${p.expected.label} conf=${p.expected.confidence}, computed label=${label} conf=${conf} — cek aturan label di packages/core`,
-    );
-  }
-  if (ok) {
-    console.log(`  -> ${brief.headline}`);
-    console.log(`     ${brief.priceLine}`);
-  }
+function printBrief(i: number, b: ReturnType<typeof renderBriefTemplate>): void {
+  console.log(`\n--- Brief ${i + 1}: ${b.headline} ---`);
+  console.log(`Mint: ${b.mint}`);
+  console.log(`Label: ${b.label} · Confidence: ${b.confidence}`);
+  console.log(b.priceLine);
+  for (const line of b.bullets) console.log(`  • ${line}`);
+  console.log("Sources:");
+  for (const s of b.sources) console.log(`  [${s.n}] GET ${s.path} · ${s.fetchedAtWib}${s.note ? ` · ${s.note}` : ""}`);
+  console.log(`X draft (${b.xDraft.length} chars): ${b.xDraft}`);
 }
-console.log("");
-console.log(`${fired} dari ${packs.length} fixture lolos jadi move event (maks 5 per poll).`);
-console.log("Contoh selesai. Untuk live scan, tunggu milestone berikutnya + isi COINGECKO_API_KEY di .env.");
+
+async function main(): Promise<void> {
+  if (!live) {
+    // ---- dry-run: fixture replay (unchanged from milestone 1) ----
+    const dir = resolve(process.cwd(), "fixtures");
+    const packs = loadAllFixtures(dir);
+    console.log("GERAK scan — DRY-RUN · CONTOH / FIXTURE REPLAY");
+    console.log("Bukan live CoinGecko call. Tidak ada transaksi, tidak ada signing.");
+    console.log(`Waktu: ${formatWib(new Date())}`);
+    console.log(`Floor: reserve >= $${FLOORS.reserveUsdMin}, 24h vol >= $${FLOORS.volumeUsdH24Min}`);
+    console.log(`Size: 1h >= ${SIZE_RULES["1h"]}% | 6h >= ${SIZE_RULES["6h"]}% | 24h >= ${SIZE_RULES["24h"]}%`);
+    console.log("");
+    let fired = 0;
+    for (const p of packs) {
+      const floor = passesLiquidityFloor(p);
+      const win = triggerWindow(p);
+      const label = computeCauseLabel(p);
+      const conf = computeConfidence(p);
+      const brief = renderBriefTemplate(p);
+      const ok = floor.pass && win !== null;
+      if (ok) fired++;
+      console.log(
+        `${ok ? "FIRE " : "skip "} ${p.event.symbol.padEnd(6)} ${p.event.triggerChangePct > 0 ? "+" : ""}${p.event.triggerChangePct.toFixed(1)}% (${p.event.triggerWindow})  floor:${floor.pass ? "ok" : "FAIL (" + floor.reasons.join("; ") + ")"}  trigger:${win ?? "none"}  label:${label}  conf:${conf}`,
+      );
+      if (p.expected && (label !== p.expected.label || conf !== p.expected.confidence)) {
+        console.log(
+          `  !! fixture expects label=${p.expected.label} conf=${p.expected.confidence}, computed label=${label} conf=${conf} — cek aturan label di packages/core`,
+        );
+      }
+      if (ok) {
+        console.log(`  -> ${brief.headline}`);
+        console.log(`     ${brief.priceLine}`);
+      }
+    }
+    console.log("");
+    console.log(`${fired} dari ${packs.length} fixture lolos jadi move event (maks 5 per poll).`);
+    console.log("Contoh selesai. Untuk live scan: isi COINGECKO_API_KEY di .env, lalu: pnpm scan --live");
+    return;
+  }
+
+  // ---- live: fail closed without a key ----
+  loadEnvFile();
+  const apiKey = coingeckoApiKey();
+  if (!apiKey) {
+    console.error(
+      "GERAK scan --live: COINGECKO_API_KEY tidak ditemukan.\n" +
+        "Isi di .env (lihat .env.example) — JANGAN paste key di chat / terminal history bersama.\n" +
+        "Lalu jalankan lagi: pnpm scan --live",
+    );
+    process.exit(2);
+  }
+
+  const root = resolve(process.cwd());
+  const client = new CgClient({ apiKey });
+  console.log("GERAK scan — LIVE · CoinGecko + GeckoTerminal (network: solana)");
+  console.log(`Waktu: ${formatWib(new Date())}`);
+  if (manualMint) console.log(`Manual explain: ${manualMint} (size rules dilewati, honeypot tetap di-skip)`);
+  console.log("");
+
+  let result;
+  try {
+    result = await runLiveScan(client, {
+      packsDir: resolve(root, "data/packs"),
+      statePath: resolve(root, "data/state.json"),
+      manualMint,
+    });
+  } catch (err) {
+    // Key-free error: message carries endpoint + status only (see CgError).
+    console.error(`GERAK scan --live GAGAL: ${err instanceof Error ? err.message : String(err)}`);
+    console.error("Cek: key Analyst masih berlaku? /ping OK dari laptop? (Jangan paste key di mana pun.)");
+    process.exit(1);
+  }
+
+  console.log(`Ping CoinGecko: ${result.pingOk ? "OK" : "FAIL"}`);
+  if (result.keyInfo && typeof result.keyInfo === "object") {
+    const k = result.keyInfo as Record<string, unknown>;
+    const usage = (k["usage"] ?? k["plan"] ?? k["rate_limit"]) as Record<string, unknown> | undefined;
+    if (usage) console.log(`Key usage: ${JSON.stringify(usage)}`);
+  }
+  console.log(`Kandidat ditemukan: ${result.discovered} (top_gainers_losers: ${result.gainersSolana.checked} dicek, ${result.gainersSolana.solana} Solana)`);
+  console.log(`Lolos size rule: ${result.sizePassed} · lolos dedup: ${result.dedupPassed} · pack dibangun: ${result.packsBuilt}`);
+  console.log(`Live API calls: ${result.liveCalls} · durasi: ${(result.durationMs / 1000).toFixed(1)}s`);
+  for (const s of result.skipped) console.log(`  skip ${s.symbol}: ${s.reason}`);
+  console.log("");
+  result.briefs.forEach((b, i) => printBrief(i, b));
+  console.log("");
+  console.log(`Pack JSON tersimpan di data/packs/ (${result.files.length} file).`);
+  console.log(`${result.briefs.length} brief baru. Tidak ada transaksi, tidak ada signing.`);
+}
+
+main().catch((err: unknown) => {
+  console.error(`GERAK scan: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

@@ -142,6 +142,20 @@ gerak/
 
 Selesai: repo scaffold, dashboard app-v6 verbatim, server + API fixture, core (label/confidence/template/number guard), fixture PIXEL/BONK/ORBIT + Pulse top-5 + Map, `pnpm demo`/`scan` jalan, README ini.
 
-Belum: live scan CoinGecko (`--live` masih nolak), render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Map/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API).
+## Status milestone 2 (4 Des 2026)
+
+Selesai: client CoinGecko (`packages/core/src/coingecko.ts` — header `x-cg-pro-api-key`, timeout 15 dtk, retry 429 hormat `Retry-After`, key tidak pernah masuk log/error) + scanner live (`packages/core/src/live.ts` — trending pools 1h/6h/24h, new pools, top gainers/losers + cek Solana via `/coins/{id}`; floor reserve ≥ $30k / vol h24 ≥ $20k, skip honeypot/NSFW, dedup 120 mnt kecuali gerak lagi ≥ 10%, maks 5 brief/poll, prioritas |1h| → |6h| → |24h|) + evidence pack 2a–2i (`data/packs/{mint}-{iso}.json`, `sources[]` catat tiap HTTP call, insights/news kosong dicatat "empty", bukan dikarang) + server mode `--live` (satu scan saat startup, `POST /api/scan` buat ulang; kalau scan gagal, feed live kosong — tidak pernah fallback ke fixture) + 32 unit test (`pnpm test`).
+
+Cara live (butuh Analyst key di `.env` laptop, `COINGECKO_API_KEY`, file `.env` sudah di `.gitignore` — jangan commit, jangan paste di chat):
+
+```bash
+pnpm scan --live            # satu putaran scan live, brief dicetak + pack disimpan di data/packs/
+pnpm scan --live --mint <alamat-mint>   # "Explain this mint" — size rule dilewati, honeypot tetap di-skip
+pnpm dev --live             # dashboard + API sajikan brief live (bukan fixture)
+```
+
+Tanpa `--live`, semuanya tetap dry-run fixture seperti milestone 1. Tanpa key, `--live` gagal tertutup (exit 2, pesan jelas). Signing tetap dry-run — server tidak pernah sign; memo di-sign user di wallet-nya sendiri (hari ke-6).
+
+Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Map/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API). Live run beneran belum pernah jalan — butuh key di laptop (lihat "Cara live" di atas).
 
 Atribusi: "Data provided by CoinGecko · On-chain data provided by GeckoTerminal". Nggak ada logo resmi di UI — cuma teks.

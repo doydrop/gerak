@@ -1,0 +1,770 @@
+// @gerak/core — live scanner + evidence pack builder (milestone 2).
+// Reads CoinGecko / GeckoTerminal through CgClient. Never logs the key.
+// A pack is written to disk BEFORE the template writer runs (see scan.ts).
+// No signing, no spending, no Jupiter — read-only market data.
+
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { type CgClientLike, type CallRecord } from "./coingecko.js";
+import {
+  type EvidencePack,
+  type Brief,
+  type TriggerWindow,
+  type SourceRef,
+  FLOORS,
+  SIZE_RULES,
+  DEDUP_MINUTES,
+  REBRIEF_MOVE_PCT,
+  MAX_BRIEFS_PER_POLL,
+  CAUSE_THRESHOLDS,
+  passesLiquidityFloor,
+  triggerWindow,
+  renderBriefTemplate,
+} from "./index.js";
+
+// ------------------------------------------------------------ raw shapes
+// GeckoTerminal JSON:API. Numbers arrive as strings; parse defensively.
+
+interface GtPoolAttr {
+  address: string;
+  name: string;
+  pool_created_at: string;
+  fdv_usd?: string | null;
+  market_cap_usd?: string | null;
+  base_token_price_usd?: string;
+  price_change_percentage?: Record<string, string>;
+  transactions?: Record<string, { buys: number; sells: number }>;
+  volume_usd?: Record<string, string>;
+  reserve_in_usd?: string;
+}
+interface GtPool {
+  id: string;
+  type: string;
+  attributes: GtPoolAttr;
+  relationships: {
+    base_token: { data: { id: string; type: string } };
+    quote_token: { data: { id: string; type: string } };
+    dex: { data: { id: string; type: string } };
+  };
+}
+interface GtTokenAttr {
+  address: string;
+  name: string;
+  symbol: string;
+  decimals?: number;
+  coingecko_coin_id?: string | null;
+}
+interface GtIncluded {
+  id: string;
+  type: string;
+  attributes: GtTokenAttr | GtPoolAttr | { name: string };
+}
+interface GtList<T> {
+  data: T[];
+  included?: GtIncluded[];
+}
+
+const toNum = (v: string | number | null | undefined): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = typeof v === "number" ? v : parseFloat(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * ISO timestamp with the +07:00 offset, e.g. "2026-12-04T18:20:00+07:00".
+ * Pack timestamp fields MUST use this, not the display format
+ * ("4 Dec 2026 18:20 WIB") — `new Date()` cannot parse the latter, so
+ * hoursBetween() would return NaN and the News label could never fire.
+ * Fixtures already use this format.
+ */
+export const isoWib = (d: Date): string => {
+  const t = new Date(d.getTime() + 7 * 3_600_000);
+  return t.toISOString().replace("Z", "+07:00");
+};
+const toPct = (v: string | number | null | undefined): number | undefined => {
+  const n = toNum(v);
+  return n === null ? undefined : n;
+};
+
+/** "solana_<mint>" -> "<mint>". */
+const stripNetwork = (id: string): string => id.replace(/^solana_/, "");
+
+/** Well-known quote mints — never a long-tail candidate as base token. */
+export const QUOTE_MINTS = new Set([
+  "So11111111111111111111111111111111111111112", // SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+]);
+
+// -------------------------------------------------------------- candidates
+
+export interface Candidate {
+  mint: string;
+  symbol: string;
+  name: string;
+  dex: string;
+  pair: string;
+  poolAddress: string;
+  priceUsd: number;
+  changesPct: { h1?: number; h6?: number; h24?: number };
+  reserveUsd: number;
+  volumeUsdH24: number;
+  poolCreatedAt: string | null;
+  source: "trending" | "new" | "gainers";
+  coinId?: string;
+  /** Coin categories, when already fetched during discovery (saves a call). */
+  coinCategories?: string[];
+}
+
+function poolToCandidate(pool: GtPool, included: GtIncluded[] | undefined, source: Candidate["source"]): Candidate | null {
+  const baseId = stripNetwork(pool.relationships.base_token.data.id);
+  if (QUOTE_MINTS.has(baseId)) return null;
+  const base = included?.find((i) => i.id === pool.relationships.base_token.data.id);
+  const attr = pool.attributes;
+  const tokenAttr = base && base.type === "token" ? (base.attributes as GtTokenAttr) : null;
+  const name = attr.name ?? "";
+  const symbol = tokenAttr?.symbol ?? name.split(" / ")[0] ?? "???";
+  const changes = attr.price_change_percentage ?? {};
+  return {
+    mint: baseId,
+    symbol,
+    name: tokenAttr?.name ?? symbol,
+    dex: pool.relationships.dex.data.id,
+    pair: name,
+    poolAddress: attr.address,
+    priceUsd: toNum(attr.base_token_price_usd) ?? 0,
+    changesPct: { h1: toPct(changes.h1), h6: toPct(changes.h6), h24: toPct(changes.h24) },
+    reserveUsd: toNum(attr.reserve_in_usd) ?? 0,
+    volumeUsdH24: toNum(attr.volume_usd?.h24) ?? 0,
+    poolCreatedAt: attr.pool_created_at ?? null,
+    source,
+    coinId: tokenAttr?.coingecko_coin_id ?? undefined,
+  };
+}
+
+export interface Discovery {
+  candidates: Candidate[];
+  /** Raw new-pools list, reused as pack evidence (step 2d) without re-fetch. */
+  newPoolsRaw: GtPool[];
+  gainersSolana: { checked: number; solana: number };
+}
+
+/**
+ * Step 1 — find candidates, Solana only.
+ * (a) trending pools 1h (+6h/24h if the 1h list is thin),
+ * (b) new pools, (c) top gainers/losers + Solana check via /coins/{id}.
+ */
+export async function discoverCandidates(client: CgClientLike): Promise<Discovery> {
+  const byMint = new Map<string, Candidate>();
+  const add = (c: Candidate | null) => {
+    if (c && !byMint.has(c.mint)) byMint.set(c.mint, c);
+  };
+
+  // 1a — trending pools. 1h first; 6h/24h only if the list is thin.
+  const durations: ("1h" | "6h" | "24h")[] = ["1h"];
+  const t1 = await client.get<GtList<GtPool>>("/onchain/networks/solana/trending_pools", {
+    duration: "1h",
+    include: "base_token,quote_token,dex",
+  });
+  if (t1.data.length < 10) durations.push("6h", "24h");
+  for (const pool of t1.data) add(poolToCandidate(pool, t1.included, "trending"));
+  for (const d of durations.slice(1)) {
+    const res = await client.get<GtList<GtPool>>("/onchain/networks/solana/trending_pools", {
+      duration: d,
+      include: "base_token,quote_token,dex",
+    });
+    for (const pool of res.data) add(poolToCandidate(pool, res.included, "trending"));
+  }
+
+  // 1b — new pools (past 48h).
+  const np = await client.get<GtList<GtPool>>("/onchain/networks/solana/new_pools", {
+    include: "base_token,quote_token,dex",
+  });
+  for (const pool of np.data) add(poolToCandidate(pool, np.included, "new"));
+
+  // 1c — top gainers/losers (Analyst). Size-filter FIRST so the /coins/{id}
+  // Solana check only runs for coins that already move enough. Note: this
+  // endpoint has no 6h change field — 1c candidates only carry 1h/24h.
+  let checked = 0;
+  let solana = 0;
+  for (const duration of ["1h", "24h"] as const) {
+    const gl = await client.get<{
+      top_gainers: { id: string; symbol: string; name: string; usd: number; usd_24h_vol: number; usd_1h_change: number | null; usd_24h_change: number | null }[];
+      top_losers: { id: string; symbol: string; name: string; usd: number; usd_24h_vol: number; usd_1h_change: number | null; usd_24h_change: number | null }[];
+    }>("/coins/top_gainers_losers", {
+      vs_currency: "usd",
+      duration,
+      price_change_percentage: "1h,24h,7d",
+      top_coins: "all",
+    });
+    for (const coin of [...gl.top_gainers, ...gl.top_losers]) {
+      const h1 = coin.usd_1h_change ?? undefined;
+      const h24 = coin.usd_24h_change ?? undefined;
+      const moves =
+        (h1 !== undefined && Math.abs(h1) >= SIZE_RULES["1h"]) ||
+        (h24 !== undefined && Math.abs(h24) >= SIZE_RULES["24h"]);
+      if (!moves) continue;
+      // 1d — Solana check via /coins/{id} (minimal fields).
+      checked++;
+      const detail = await client.get<{
+        id: string;
+        platforms?: Record<string, string>;
+        detail_platforms?: Record<string, { contract_address: string }>;
+        categories?: string[];
+      }>(`/coins/${coin.id}`, {
+        localization: false,
+        tickers: false,
+        market_data: false,
+        community_data: false,
+        developer_data: false,
+      });
+      const mint =
+        detail.platforms?.["solana"] ?? detail.detail_platforms?.["solana"]?.contract_address;
+      if (!mint && detail.id !== "solana") continue;
+      solana++;
+      add({
+        mint: mint ?? "So11111111111111111111111111111111111111112",
+        symbol: coin.symbol.toUpperCase(),
+        name: coin.name,
+        dex: "",
+        pair: `${coin.symbol.toUpperCase()}/SOL`,
+        poolAddress: "",
+        priceUsd: coin.usd,
+        changesPct: { h1, h24 },
+        reserveUsd: 0, // unknown until the pack build fetches the top pool
+        volumeUsdH24: coin.usd_24h_vol,
+        poolCreatedAt: null,
+        source: "gainers",
+        coinId: coin.id,
+        coinCategories: detail.categories,
+      });
+    }
+  }
+
+  return { candidates: [...byMint.values()], newPoolsRaw: np.data, gainersSolana: { checked, solana } };
+}
+
+// ------------------------------------------------------------ skip control
+
+/** Thrown when a candidate must not be briefed (honeypot / NSFW). */
+export class SkipCandidate extends Error {
+  constructor(public readonly reason: string) {
+    super(`skip candidate: ${reason}`);
+    this.name = "SkipCandidate";
+  }
+}
+
+// -------------------------------------------------------------- pack build
+
+export interface BuildPackOpts {
+  /** Raw new-pools list from discovery (step 2d reuses it, no re-fetch). */
+  newPoolsRaw?: GtPool[];
+  /** Coin categories already fetched during discovery (skips step 2f). */
+  coinCategories?: string[];
+  /** Pre-known CoinGecko coin id (from token data / discovery). */
+  coinId?: string;
+  now?: Date;
+}
+
+interface TokenDataAttr {
+  address: string;
+  name: string;
+  symbol: string;
+  coingecko_coin_id?: string | null;
+  price_usd?: string;
+  fdv_usd?: string | null;
+  total_reserve_in_usd?: string;
+  volume_usd?: { h24?: string };
+  market_cap_usd?: string | null;
+  launchpad_details?: unknown;
+}
+interface TokenInfoAttr {
+  name: string;
+  symbol: string;
+  coingecko_coin_id?: string | null;
+  gt_score?: number | null;
+  gt_verified?: boolean;
+  categories?: string[];
+  gt_category_ids?: string[];
+  holders?: {
+    count?: number | null;
+    distribution_percentage?: Record<string, string>;
+  };
+  mint_authority?: string | null;
+  freeze_authority?: string | null;
+  is_honeypot?: boolean | "unknown";
+  is_nsfw?: boolean;
+  developer_holding_percentage?: string | null;
+}
+
+const mapAuthority = (v: string | null | undefined): "live" | "revoked" | "unknown" => {
+  if (v === null || v === undefined || v === "") return "unknown";
+  if (v === "no") return "revoked";
+  return "live"; // any other value means an authority is still set
+};
+
+const isoDate = (d: Date): string => d.toISOString().slice(0, 10);
+
+/**
+ * Steps 2a–2i + 0a/0b (ping/key happen in runLiveScan, not here).
+ * Throws SkipCandidate on honeypot / NSFW. Never logs the API key.
+ */
+export async function buildPack(
+  client: CgClientLike,
+  mint: string,
+  hint: Partial<Candidate> = {},
+  opts: BuildPackOpts = {},
+): Promise<EvidencePack> {
+  const now = opts.now ?? new Date();
+  const recs: CallRecord[] = [];
+  const displayPath = (path: string, query?: Record<string, string | number | boolean | undefined>): string => {
+    const qs = new URLSearchParams();
+    if (query) {
+      for (const [k, v] of Object.entries(query)) if (v !== undefined) qs.set(k, String(v));
+    }
+    const q = qs.toString();
+    return q ? `${path}?${q}` : path;
+  };
+  const call = async <T>(
+    path: string,
+    query?: Record<string, string | number | boolean | undefined>,
+    note?: string,
+  ): Promise<T> => {
+    const r = await client.get<T>(path, query);
+    recs.push({ method: "GET", path: displayPath(path, query), fetchedAt: new Date(), note });
+    return r;
+  };
+
+  // 2a — token data (+ top pools for microstructure).
+  const td = await call<{ data: { attributes: TokenDataAttr; relationships?: { top_pools?: { data: { id: string }[] } } }; included?: GtIncluded[] }>(
+    `/onchain/networks/solana/tokens/${mint}`,
+    { include: "top_pools" },
+  );
+  const ta = td.data.attributes;
+  let coinId = ta.coingecko_coin_id ?? opts.coinId ?? hint.coinId ?? undefined;
+
+  // 2b — token info (security facts). Honeypot / NSFW end the pack here.
+  const ti = await call<{ data: { attributes: TokenInfoAttr } }>(
+    `/onchain/networks/solana/tokens/${mint}/info`,
+  );
+  const ia = ti.data.attributes;
+  if (ia.is_honeypot === true) throw new SkipCandidate("is_honeypot is true");
+  if (ia.is_nsfw === true) throw new SkipCandidate("is_nsfw is true");
+  if (ia.coingecko_coin_id) coinId = ia.coingecko_coin_id;
+
+  // 2c — token pools; deepest pool wins as the top pool.
+  const tp = await call<GtList<GtPool>>(`/onchain/networks/solana/tokens/${mint}/pools`);
+  let topPool: GtPool | null = null;
+  for (const p of tp.data) {
+    if (!topPool || (toNum(p.attributes.reserve_in_usd) ?? 0) > (toNum(topPool.attributes.reserve_in_usd) ?? 0)) topPool = p;
+  }
+  if (!topPool && td.included) {
+    const first = td.data.relationships?.top_pools?.data?.[0];
+    topPool = (td.included.find((i) => i.id === first?.id && i.type === "pool") as GtPool | undefined) ?? null;
+  }
+  const pa = topPool?.attributes;
+  const poolChanges = pa?.price_change_percentage ?? {};
+  const changesPct: { m5?: number; h1?: number; h6?: number; h24?: number } = {
+    h1: toPct(poolChanges.h1) ?? hint.changesPct?.h1,
+    h6: toPct(poolChanges.h6) ?? hint.changesPct?.h6,
+    h24: toPct(poolChanges.h24) ?? hint.changesPct?.h24,
+  };
+  const m5 = toPct(poolChanges.m5);
+  if (m5 !== undefined) changesPct.m5 = m5;
+
+  // Trigger window from the same rules as core.triggerWindow.
+  const stub = { event: { changesPct } } as unknown as EvidencePack;
+  let win = triggerWindow(stub);
+  if (!win) {
+    // Manual explain: no window crossed — use the largest move as the story.
+    const entries: [TriggerWindow, number | undefined][] = [
+      ["1h", changesPct.h1],
+      ["6h", changesPct.h6],
+      ["24h", changesPct.h24],
+    ];
+    let best: TriggerWindow = "24h";
+    let bestAbs = -1;
+    for (const [w, v] of entries) {
+      if (v !== undefined && Math.abs(v) > bestAbs) {
+        best = w;
+        bestAbs = Math.abs(v);
+      }
+    }
+    win = best;
+  }
+  const triggerKey = win === "1h" ? "h1" : win === "6h" ? "h6" : "h24";
+  const triggerChangePct = changesPct[triggerKey] ?? 0;
+
+  // 2d — new pools for this mint (reuse discovery list, no re-fetch).
+  const newPools: EvidencePack["newPools"] = [];
+  for (const pool of opts.newPoolsRaw ?? []) {
+    const baseId = stripNetwork(pool.relationships.base_token.data.id);
+    if (baseId !== mint) continue;
+    const created = new Date(pool.attributes.pool_created_at);
+    const ageHours = Math.round(((now.getTime() - created.getTime()) / 3_600_000) * 10) / 10;
+    if (ageHours > CAUSE_THRESHOLDS.newPoolWindowHours) continue;
+    newPools.push({
+      poolAddress: pool.attributes.address,
+      dex: pool.relationships.dex.data.id,
+      pair: pool.attributes.name,
+      reserveUsd: toNum(pool.attributes.reserve_in_usd) ?? 0,
+      createdAtWib: isoWib(created),
+      ageHours,
+    });
+  }
+
+  // 2e + 2f — CoinGecko categories, matched by name (never GT categories).
+  let categoryCg: EvidencePack["categoryCg"] = null;
+  let coinCategories: string[] | undefined = opts.coinCategories ?? hint.coinCategories;
+  if (!coinCategories && coinId) {
+    const coin = await call<{ categories?: string[] }>(`/coins/${coinId}`, {
+      localization: false,
+      tickers: false,
+      market_data: false,
+      community_data: false,
+      developer_data: false,
+    });
+    coinCategories = coin.categories;
+  }
+  if (coinCategories && coinCategories.length > 0) {
+    const cats = await call<{ id: string; name: string; market_cap_change_24h: number | null }[]>(
+      "/coins/categories",
+      { order: "market_cap_change_24h_desc" },
+    );
+    const byName = new Map(cats.map((c) => [c.name.toLowerCase(), c]));
+    for (const name of coinCategories) {
+      const hit = byName.get(name.toLowerCase());
+      if (hit) {
+        categoryCg = { id: hit.id, name: hit.name, marketCapChange24h: hit.market_cap_change_24h };
+        break;
+      }
+    }
+  }
+
+  // 2g — Coin Insights (Analyst). Empty is a fact, not a gap to fill.
+  const insights: EvidencePack["insights"] = [];
+  if (coinId) {
+    const from = new Date(now.getTime() - CAUSE_THRESHOLDS.newsWindowHours * 3_600_000);
+    const items = await call<{ title: string; posted_at: string }[]>("/insights", {
+      coin_id: coinId,
+      per_page: 20,
+      from: isoDate(from),
+      to: isoDate(now),
+    });
+    for (const it of items) {
+      if (now.getTime() - new Date(it.posted_at).getTime() <= CAUSE_THRESHOLDS.newsWindowHours * 3_600_000) {
+        insights.push({ title: it.title, postedAtWib: isoWib(new Date(it.posted_at)) });
+      }
+    }
+    if (items.length === 0) {
+      const last = recs[recs.length - 1];
+      if (last) last.note = "empty in range";
+    }
+  }
+
+  // 2h — News (Analyst). Same empty-state rule.
+  const news: EvidencePack["news"] = [];
+  if (coinId) {
+    const items = await call<{ title: string; url: string; source_name: string; posted_at: string }[]>("/news", {
+      coin_id: coinId,
+      type: "news",
+      per_page: 20,
+      language: "en",
+    });
+    for (const it of items) {
+      if (now.getTime() - new Date(it.posted_at).getTime() <= CAUSE_THRESHOLDS.newsWindowHours * 3_600_000) {
+        news.push({ title: it.title, url: it.url, sourceName: it.source_name, postedAtWib: isoWib(new Date(it.posted_at)) });
+      }
+    }
+    if (items.length === 0) {
+      const last = recs[recs.length - 1];
+      if (last) last.note = "empty in range";
+    }
+  }
+
+  // 2i — token price cross-check (only the verified include flag).
+  const px = await call<{
+    data: {
+      attributes: {
+        token_prices: Record<string, string>;
+        h24_price_change_percentage?: Record<string, string>;
+      };
+    };
+  }>(`/onchain/simple/networks/solana/token_price/${mint}`, { include_24hr_price_change: true });
+  const xPrice = toNum(px.data.attributes.token_prices[mint]);
+  const xChg = toPct(px.data.attributes.h24_price_change_percentage?.[mint]);
+  const priceUsd = toNum(ta.price_usd) ?? xPrice ?? hint.priceUsd ?? 0;
+  if (xPrice !== null && priceUsd > 0 && Math.abs(xPrice - priceUsd) / priceUsd > 0.02) {
+    const last = recs[recs.length - 1];
+    if (last) last.note = `cross-check price ${xPrice} vs token-data ${priceUsd} (diff > 2%)`;
+  }
+  if (xChg !== undefined && changesPct.h24 === undefined) changesPct.h24 = xChg;
+
+  const sources: SourceRef[] = recs.map((r, i) => ({
+    n: i + 1,
+    method: r.method,
+    path: r.path,
+    fetchedAtWib: isoWib(r.fetchedAt),
+    note: r.note,
+  }));
+
+  const symbol = ia.symbol || ta.symbol || hint.symbol || "???";
+  const name = ia.name || ta.name || hint.name || symbol;
+  const top10 = ia.holders?.distribution_percentage?.["top_10"];
+  const pack: EvidencePack = {
+    fixture: false,
+    event: {
+      mint,
+      symbol,
+      name,
+      triggerWindow: win,
+      triggerThresholdPct: SIZE_RULES[win],
+      triggerChangePct,
+      detectedAtWib: isoWib(now),
+      detectedAtUtc: now.toISOString(),
+      priceUsd,
+      changesPct,
+      pair: pa?.name ?? hint.pair ?? `${symbol}/SOL`,
+      dex: topPool?.relationships.dex.data.id ?? hint.dex ?? "",
+      topPoolAddress: pa?.address ?? hint.poolAddress ?? "",
+    },
+    liquidity: {
+      reserveUsd: toNum(pa?.reserve_in_usd) ?? toNum(ta.total_reserve_in_usd) ?? hint.reserveUsd ?? 0,
+      volumeUsdH24: toNum(ta.volume_usd?.h24) ?? toNum(pa?.volume_usd?.h24) ?? hint.volumeUsdH24 ?? 0,
+      volumeUsdH1: toNum(pa?.volume_usd?.h1) ?? undefined,
+      txnsH1: pa?.transactions?.h1 ? { buys: pa.transactions.h1.buys, sells: pa.transactions.h1.sells } : undefined,
+    },
+    security: {
+      gtScore: ia.gt_score ?? null,
+      mintAuthority: mapAuthority(ia.mint_authority),
+      freezeAuthority: mapAuthority(ia.freeze_authority),
+      isHoneypot: false, // true throws SkipCandidate above, so it never reaches here
+      holders: ia.holders
+        ? { count: ia.holders.count ?? null, top10Pct: top10 !== undefined ? toNum(top10) : null }
+        : undefined,
+      devHoldingPct: toNum(ia.developer_holding_percentage) ?? undefined,
+    },
+    categoryCg,
+    categoryGt: ia.gt_category_ids ?? [],
+    newPools,
+    insights,
+    news,
+    sources,
+  };
+  return pack;
+}
+
+// ------------------------------------------------------------ pack on disk
+
+export function packFileName(pack: EvidencePack): string {
+  const iso = pack.event.detectedAtUtc.replace(/[:.]/g, "-");
+  return `${pack.event.mint}-${iso}.json`;
+}
+
+/** Write the pack BEFORE the writer runs. Caller renders the brief after. */
+export function writePack(pack: EvidencePack, packsDir: string): string {
+  mkdirSync(packsDir, { recursive: true });
+  const file = join(packsDir, packFileName(pack));
+  writeFileSync(file, JSON.stringify(pack, null, 2) + "\n", "utf-8");
+  return file;
+}
+
+// ------------------------------------------------------------------- dedup
+
+export interface DedupState {
+  [mint: string]: { lastBriefedAtIso: string; lastBriefedPriceUsd: number };
+}
+
+export function loadDedupState(path: string): DedupState {
+  try {
+    if (!existsSync(path)) return {};
+    return JSON.parse(readFileSync(path, "utf-8")) as DedupState;
+  } catch {
+    return {};
+  }
+}
+
+export function saveDedupState(path: string, state: DedupState): void {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, JSON.stringify(state, null, 2) + "\n", "utf-8");
+}
+
+/** Same mint is not briefed again within 120 min, unless it moved ≥10%. */
+export function isDueForRebrief(
+  state: DedupState,
+  mint: string,
+  priceUsd: number,
+  now: Date = new Date(),
+): { due: boolean; reason: string } {
+  const prev = state[mint];
+  if (!prev) return { due: true, reason: "first brief" };
+  const mins = (now.getTime() - new Date(prev.lastBriefedAtIso).getTime()) / 60_000;
+  if (mins >= DEDUP_MINUTES) return { due: true, reason: `${Math.round(mins)}m since last brief` };
+  if (prev.lastBriefedPriceUsd > 0) {
+    const move = Math.abs(priceUsd - prev.lastBriefedPriceUsd) / prev.lastBriefedPriceUsd;
+    if (move >= REBRIEF_MOVE_PCT / 100) {
+      return { due: true, reason: `moved ${(move * 100).toFixed(1)}% since last brief` };
+    }
+    return { due: false, reason: `briefed ${Math.round(mins)}m ago, moved only ${(move * 100).toFixed(1)}%` };
+  }
+  return { due: false, reason: `briefed ${Math.round(mins)}m ago` };
+}
+
+// ------------------------------------------------------------- scan cycle
+
+export interface ScanResult {
+  mode: "live";
+  startedAt: Date;
+  durationMs: number;
+  pingOk: boolean;
+  keyInfo: unknown;
+  discovered: number;
+  sizePassed: number;
+  dedupPassed: number;
+  packsBuilt: number;
+  skipped: { symbol: string; reason: string }[];
+  gainersSolana: { checked: number; solana: number };
+  briefs: Brief[];
+  packs: EvidencePack[];
+  files: string[];
+  liveCalls: number;
+}
+
+export interface RunLiveScanOpts {
+  packsDir: string;
+  statePath: string;
+  /** Manual "Explain this mint" — bypasses the size rules, still full pack. */
+  manualMint?: string;
+  now?: Date;
+}
+
+/** One live poll: ping/key → discover → size → dedup → packs → floor → 5. */
+export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): Promise<ScanResult> {
+  const started = opts.now ?? new Date();
+  const t0 = Date.now();
+
+  const pingOk = await client.ping();
+  if (!pingOk) throw new Error("CoinGecko /ping did not return gecko_says — aborting live scan.");
+  const keyInfo = await client.key();
+
+  const state = loadDedupState(opts.statePath);
+  const briefs: Brief[] = [];
+  const packs: EvidencePack[] = [];
+  const files: string[] = [];
+  const skipped: { symbol: string; reason: string }[] = [];
+
+  if (opts.manualMint) {
+    const mint = opts.manualMint;
+    try {
+      const pack = await buildPack(client, mint, {}, { now: started });
+      const file = writePack(pack, opts.packsDir);
+      const floor = passesLiquidityFloor(pack);
+      if (!floor.pass) {
+        // Manual explain still briefs — the floor result is reported, not a block.
+        skipped.push({ symbol: pack.event.symbol, reason: `manual explain, floor FAIL (${floor.reasons.join("; ")}) — briefed anyway` });
+      }
+      packs.push(pack);
+      files.push(file);
+      briefs.push(renderBriefTemplate(pack));
+      state[mint] = { lastBriefedAtIso: started.toISOString(), lastBriefedPriceUsd: pack.event.priceUsd };
+    } catch (err) {
+      if (err instanceof SkipCandidate) {
+        skipped.push({ symbol: mint.slice(0, 8), reason: err.reason });
+      } else {
+        throw err;
+      }
+    }
+    saveDedupState(opts.statePath, state);
+    return {
+      mode: "live",
+      startedAt: started,
+      durationMs: Date.now() - t0,
+      pingOk,
+      keyInfo,
+      discovered: 1,
+      sizePassed: 1,
+      dedupPassed: 1,
+      packsBuilt: packs.length,
+      skipped,
+      gainersSolana: { checked: 0, solana: 0 },
+      briefs,
+      packs,
+      files,
+      liveCalls: client.liveCalls,
+    };
+  }
+
+  const { candidates, newPoolsRaw, gainersSolana } = await discoverCandidates(client);
+
+  // Size rules (any window crossing its threshold).
+  const sized = candidates.filter((c) => {
+    const stub = { event: { changesPct: c.changesPct } } as unknown as EvidencePack;
+    return triggerWindow(stub) !== null;
+  });
+
+  // Dedup before spending calls on pack builds.
+  const due: Candidate[] = [];
+  for (const c of sized) {
+    const d = isDueForRebrief(state, c.mint, c.priceUsd, started);
+    if (d.due) due.push(c);
+    else skipped.push({ symbol: c.symbol, reason: `dedup: ${d.reason}` });
+  }
+
+  // Priority: largest |1h|, then |6h|, then |24h|. Build up to 10 packs so
+  // floor failures still leave room for 5 briefs.
+  const prio = (c: Candidate): [number, number, number] => [
+    Math.abs(c.changesPct.h1 ?? 0),
+    Math.abs(c.changesPct.h6 ?? 0),
+    Math.abs(c.changesPct.h24 ?? 0),
+  ];
+  due.sort((a, b) => {
+    const pa = prio(a);
+    const pb = prio(b);
+    for (let i = 0; i < 3; i++) if (pb[i] !== pa[i]) return pb[i] - pa[i];
+    return 0;
+  });
+
+  for (const c of due.slice(0, 10)) {
+    if (packs.length >= MAX_BRIEFS_PER_POLL) break;
+    try {
+      const pack = await buildPack(client, c.mint, c, { newPoolsRaw, now: started });
+      const floor = passesLiquidityFloor(pack);
+      if (!floor.pass) {
+        skipped.push({ symbol: c.symbol, reason: `floor FAIL (${floor.reasons.join("; ")})` });
+        continue;
+      }
+      const file = writePack(pack, opts.packsDir);
+      packs.push(pack);
+      files.push(file);
+      briefs.push(renderBriefTemplate(pack));
+      state[c.mint] = { lastBriefedAtIso: started.toISOString(), lastBriefedPriceUsd: pack.event.priceUsd };
+    } catch (err) {
+      if (err instanceof SkipCandidate) {
+        skipped.push({ symbol: c.symbol, reason: err.reason });
+      } else if (err instanceof Error) {
+        skipped.push({ symbol: c.symbol, reason: `pack build failed: ${err.message}` });
+      } else {
+        throw err;
+      }
+    }
+  }
+  saveDedupState(opts.statePath, state);
+
+  return {
+    mode: "live",
+    startedAt: started,
+    durationMs: Date.now() - t0,
+    pingOk,
+    keyInfo,
+    discovered: candidates.length,
+    sizePassed: sized.length,
+    dedupPassed: due.length,
+    packsBuilt: packs.length,
+    skipped,
+    gainersSolana,
+    briefs,
+    packs,
+    files,
+    liveCalls: client.liveCalls,
+  };
+}
