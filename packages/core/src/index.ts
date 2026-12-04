@@ -86,6 +86,10 @@ export interface EvidencePack {
     tokenPricePriceUsd: number;
     diffPct: number;
   };
+  /** Logo URL for the Map tile. CoinGecko `image.small` for listed coins,
+   * else GeckoTerminal token-info `image_url`. Null when neither has one —
+   * the tile then shows the first-letter fallback circle. */
+  logoUrl: string | null;
   sources: SourceRef[];
   /** Expected outputs, recorded in fixtures so a scan can self-check. */
   expected?: { label: CauseLabel; confidence: Confidence };

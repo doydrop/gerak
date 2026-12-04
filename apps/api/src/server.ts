@@ -132,7 +132,7 @@ function livePulse() {
 }
 
 function liveMap() {
-  const groups = new Map<string, { name: string; sectorChange24h: number | null; tiles: { symbol: string; changePct: number; volumeUsdH24: number; window: string }[] }>();
+  const groups = new Map<string, { name: string; sectorChange24h: number | null; tiles: { symbol: string; changePct: number; volumeUsdH24: number; window: string; logoUrl: string | null }[] }>();
   for (const p of livePacks) {
     const name = p.categoryCg?.name ?? "Onchain, unlisted";
     const g = groups.get(name) ?? { name, sectorChange24h: p.categoryCg?.marketCapChange24h ?? null, tiles: [] };
@@ -141,6 +141,7 @@ function liveMap() {
       changePct: p.event.triggerChangePct,
       volumeUsdH24: p.liquidity.volumeUsdH24,
       window: p.event.triggerWindow,
+      logoUrl: p.logoUrl ?? null,
     });
     groups.set(name, g);
   }

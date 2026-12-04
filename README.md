@@ -160,4 +160,6 @@ Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih 
 
 Perbaikan 4 Des sore (setelah live run pertama): (1) insights/news selalu dipanggil — tanpa `coin_id` untuk token unlisted (feed umum 48 jam, difilter sebutan simbol/nama), jadi tiap sitasi [n] di brief selalu ada di Sources; (2) format angka: skor 1 desimal, USD `$3.95k`/`$2.1M`, harga 4 digit signifikan, nilai mentah tetap di pack JSON; (3) cross-check harga selisih > 2% → confidence Low + bullet "Price check" di brief; (4) ringkasan scan menjelaskan kenapa cuma N pack yang dibangun (cap 5 brief, batas 10 percobaan, gugur di floor, safety skip, error). 48/48 unit test (`pnpm test`).
 
+Logo di Map (4 Des sore): tiap pack JSON menyimpan `logoUrl` — CoinGecko `image.small` untuk coin listed (diambil dari data yang sudah di-fetch saat scan, tanpa call baru), GeckoTerminal token-info `image_url` untuk unlisted. Tile Map: logo bulat 28px di tile besar, 18px di tile kecil, hilang di tile < 60px; kalau logo kosong/rusak, tampil lingkaran magenta berisi huruf pertama simbol (palet v6) — tidak pernah broken image. Fixture (map + 3 pack) sudah bawa logo asli CoinGecko; AIXY/xSTOCK/ORBIT pakai fallback. 54/54 unit test.
+
 Atribusi: "Data provided by CoinGecko · On-chain data provided by GeckoTerminal". Nggak ada logo resmi di UI — cuma teks.

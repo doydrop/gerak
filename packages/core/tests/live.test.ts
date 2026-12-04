@@ -5,7 +5,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import {
@@ -69,6 +69,7 @@ function basePack(): EvidencePack {
     newPools: [],
     insights: [],
     news: [],
+    logoUrl: null,
     sources: [{ n: 1, method: "GET", path: "/ping", fetchedAtWib: "2026-12-04T18:00:00+07:00" }],
   };
 }
@@ -405,6 +406,7 @@ function stubClient(overrides: { honeypot?: boolean; noCoinId?: boolean; priceMi
             symbol: "PIXEL",
             gt_score: 68,
             gt_verified: false,
+            image_url: "https://example.com/gt/pixel.png",
             categories: ["Pump Fun"],
             gt_category_ids: ["pump-fun"],
             holders: { count: 12480, distribution_percentage: { top_10: "41.2", "11_20": "12.1", "21_40": "9.3", rest: "37.4" } },
@@ -424,7 +426,7 @@ function stubClient(overrides: { honeypot?: boolean; noCoinId?: boolean; priceMi
       return [{ id: "solana-meme", name: "Solana Meme", market_cap_change_24h: -2.1 }] as T;
     }
     if (path === "/coins/pixel") {
-      return { id: "pixel", categories: ["Solana Meme"], platforms: { solana: MINT } } as T;
+      return { id: "pixel", categories: ["Solana Meme"], platforms: { solana: MINT }, image: { thumb: "https://example.com/cg/pixel-thumb.png", small: "https://example.com/cg/pixel-small.png", large: "https://example.com/cg/pixel-large.png" } } as T;
     }
     if (path === "/insights" || path === "/news") return [] as T;
     if (path === `/onchain/simple/networks/solana/token_price/${MINT}`) {
@@ -808,5 +810,63 @@ describe("runLiveScan counters", () => {
     assert.equal(r.capHit, true);
     assert.equal(r.packsBuilt, 5);
     assert.deepEqual(r.floorFail, { total: 0, reserve: 0, volume: 0 });
+  });
+});
+
+// ------------------------------------------------------------- token logos
+
+describe("token logos", () => {
+  it("listed pack uses the CoinGecko image, not the GT image_url", async () => {
+    const pack = await buildPack(stubClient(), MINT, hint, { now: NOW, newPoolsRaw: [rawPool] });
+    assert.equal(pack.logoUrl, "https://example.com/cg/pixel-small.png");
+  });
+
+  it("unlisted pack falls back to the GT token-info image_url", async () => {
+    const pack = await buildPack(stubClient({ noCoinId: true }), MINT, hint, { now: NOW, newPoolsRaw: [rawPool] });
+    assert.equal(pack.logoUrl, "https://example.com/gt/pixel.png");
+  });
+
+  it("discovery coinImage is reused (no extra /coins call in the pack)", async () => {
+    // hint carries coinImage + coinCategories, so step 2f is skipped entirely.
+    // The stub throws on unexpected paths, so a stray /coins call fails this test.
+    const h = { ...hint, coinImage: "https://example.com/cg/pixel-small.png", coinCategories: ["Solana Meme"] };
+    const pack = await buildPack(stubClient(), MINT, h, { now: NOW, newPoolsRaw: [rawPool] });
+    assert.equal(pack.logoUrl, "https://example.com/cg/pixel-small.png");
+  });
+
+  it("fixtures carry logoUrl (real for listed, null for unlisted)", () => {
+    const pixel = loadPack(resolve("fixtures", "pixel.json"));
+    const bonk = loadPack(resolve("fixtures", "bonk.json"));
+    const orbit = loadPack(resolve("fixtures", "orbit.json"));
+    assert.match(pixel.logoUrl ?? "", /coin-images\.coingecko\.com\/coins\/images\/35100\/small\//);
+    assert.match(bonk.logoUrl ?? "", /coin-images\.coingecko\.com\/coins\/images\/28600\/small\//);
+    assert.equal(orbit.logoUrl, null);
+  });
+
+  it("map fixture: every tile has a logoUrl key (string or null)", () => {
+    const map = JSON.parse(readFileSync(resolve("fixtures", "map.json"), "utf-8")) as {
+      groups: { tiles: { symbol: string; logoUrl?: string | null }[] }[];
+    };
+    const tiles = map.groups.flatMap((g) => g.tiles);
+    assert.equal(tiles.length, 11);
+    for (const t of tiles) assert.ok("logoUrl" in t, `${t.symbol} is missing logoUrl`);
+    assert.ok(tiles.filter((t) => t.logoUrl).length >= 8, "most tiles have a real logo");
+  });
+
+  it("map page: lazy logos, letter fallback, 28/18px sizes, hidden under 60px", () => {
+    const html = readFileSync(resolve("apps/web/map.html"), "utf-8");
+    assert.equal((html.match(/loading="lazy"/g) ?? []).length, 8, "8 real logos are lazy-loaded");
+    assert.ok(html.includes("onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\""), "broken img swaps to the fallback");
+    assert.ok(html.includes("tile--hide-logo"), "hide rule exists");
+    assert.ok(html.includes("w < 60"), "tiles under 60px hide the logo");
+    assert.ok(html.includes("tile--sm-logo"), "small-tile rule exists");
+    assert.ok(html.includes(".tile-logo{width:28px;height:28px"), "big tiles get 28px");
+    assert.ok(html.includes(".tile--sm-logo .tile-logo,.tile--sm-logo .tile-logo-fb{width:18px;height:18px"), "small tiles get 18px");
+    assert.ok(html.includes("background:var(--sol-g)"), "fallback circle uses the v6 palette");
+    // 11 logo wraps in the tiles + 2 mentions in the CSS rules.
+    assert.equal((html.match(/tile-logo-wrap/g) ?? []).length, 13);
+    for (const sym of ["PIXEL", "BONK", "WIF", "POPCAT", "MEW", "RENDER", "AIXY", "JUP", "RAY", "xSTOCK", "ORBIT"]) {
+      assert.ok(html.includes(`<b>${sym}</b>`), `${sym} tile still present`);
+    }
   });
 });

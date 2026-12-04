@@ -113,6 +113,9 @@ export interface Candidate {
   poolCreatedAt: string | null;
   source: "trending" | "new" | "gainers";
   coinId?: string;
+  /** CoinGecko `image.small` for this coin, when already fetched during
+   * discovery (saves a call in the pack build). */
+  coinImage?: string | null;
   /** Coin categories, when already fetched during discovery (saves a call). */
   coinCategories?: string[];
 }
@@ -212,6 +215,7 @@ export async function discoverCandidates(client: CgClientLike): Promise<Discover
         platforms?: Record<string, string>;
         detail_platforms?: Record<string, { contract_address: string }>;
         categories?: string[];
+        image?: { thumb?: string; small?: string; large?: string };
       }>(`/coins/${coin.id}`, {
         localization: false,
         tickers: false,
@@ -237,6 +241,7 @@ export async function discoverCandidates(client: CgClientLike): Promise<Discover
         poolCreatedAt: null,
         source: "gainers",
         coinId: coin.id,
+        coinImage: detail.image?.small ?? detail.image?.thumb ?? null,
         coinCategories: detail.categories,
       });
     }
@@ -283,6 +288,7 @@ interface TokenInfoAttr {
   name: string;
   symbol: string;
   coingecko_coin_id?: string | null;
+  image_url?: string | null;
   gt_score?: number | null;
   gt_verified?: boolean;
   categories?: string[];
@@ -419,10 +425,12 @@ export async function buildPack(
   }
 
   // 2e + 2f — CoinGecko categories, matched by name (never GT categories).
+  // The /coins/{id} call also carries the coin image (logo) when fetched here.
   let categoryCg: EvidencePack["categoryCg"] = null;
   let coinCategories: string[] | undefined = opts.coinCategories ?? hint.coinCategories;
+  let coinImage: string | null = hint.coinImage ?? null;
   if (!coinCategories && coinId) {
-    const coin = await call<{ categories?: string[] }>(`/coins/${coinId}`, {
+    const coin = await call<{ categories?: string[]; image?: { thumb?: string; small?: string; large?: string } }>(`/coins/${coinId}`, {
       localization: false,
       tickers: false,
       market_data: false,
@@ -430,6 +438,7 @@ export async function buildPack(
       developer_data: false,
     });
     coinCategories = coin.categories;
+    coinImage ??= coin.image?.small ?? coin.image?.thumb ?? null;
   }
   if (coinCategories && coinCategories.length > 0) {
     const cats = await call<{ id: string; name: string; market_cap_change_24h: number | null }[]>(
@@ -575,6 +584,9 @@ export async function buildPack(
     insights,
     news,
     priceCrossCheck,
+    // Listed coins: CoinGecko image (from discovery or step 2f). Unlisted:
+    // GeckoTerminal token-info image_url. Null when neither has one.
+    logoUrl: coinImage ?? (ia.image_url ?? null),
     sources,
   };
   return pack;

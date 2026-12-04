@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Map</title>
 <link rel="stylesheet" href="styles.css"/>
+<style>
+/* Token logos on treemap tiles (added after v6): logo left of the symbol.
+   Big tiles (>=120px wide): 28px. Small tiles (60-119px): 18px.
+   Under 60px: hidden. Fallback is a magenta circle with the symbol's
+   first letter in the v6 palette — never a broken image icon. */
+.tile .trow{display:flex;align-items:center;gap:8px;min-width:0}
+.tile .trow>div{min-width:0}
+.tile-logo-wrap{flex:none;display:flex;align-items:center;justify-content:center}
+.tile-logo{width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;background:rgba(255,255,255,.08)}
+.tile-logo-fb{width:28px;height:28px;border-radius:50%;display:none;align-items:center;justify-content:center;font-weight:800;font-size:14px;line-height:1;color:#fff;background:var(--sol-g)}
+.tile--sm-logo .tile-logo,.tile--sm-logo .tile-logo-fb{width:18px;height:18px;font-size:10px}
+.tile--hide-logo .tile-logo-wrap{display:none}
+</style>
 </head>
 <body class="app-page">
 <div class="app">
@@ -34,37 +47,37 @@
           <div class="grp meme">
             <div class="gl"><span>Solana Meme</span><span>sector −2.1% (24h) [2]</span></div>
             <div class="tiles">
-              <a class="tile upbg" href="live.html" style="flex:1.4 1 54%"><div><b>PIXEL</b><div class="v">$210k vol · 1h</div></div><div class="p up">+18.4%</div></a>
-              <a class="tile dnbg" href="ask.html" style="flex:1 1 40%"><div><b>BONK</b><div class="v">$1.8M vol · 6h</div></div><div class="p dn">−16.2%</div></a>
-              <div class="tile upbg2" style="flex:1 1 32%"><div><b>WIF</b><div class="v">$420k vol</div></div><div class="p up">+0.6%</div></div>
-              <div class="tile dnbg2" style="flex:1 1 30%"><div><b>POPCAT</b><div class="v">$190k vol</div></div><div class="p dn">−4.1%</div></div>
-              <div class="tile upbg2" style="flex:1 1 28%"><div><b>MEW</b><div class="v">$160k vol</div></div><div class="p up">+2.2%</div></div>
+              <a class="tile upbg" href="live.html" style="flex:1.4 1 54%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/35100/small/pixel-icon.png?1708339519" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">P</span></span><div><b>PIXEL</b><div class="v">$210k vol · 1h</div></div></div><div class="p up">+18.4%</div></a>
+              <a class="tile dnbg" href="ask.html" style="flex:1 1 40%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/28600/small/bonk.jpg?1696527587" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">B</span></span><div><b>BONK</b><div class="v">$1.8M vol · 6h</div></div></div><div class="p dn">−16.2%</div></a>
+              <div class="tile upbg2" style="flex:1 1 32%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/33566/small/dogwifhat.jpg?1702499428" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">W</span></span><div><b>WIF</b><div class="v">$420k vol</div></div></div><div class="p up">+0.6%</div></div>
+              <div class="tile dnbg2" style="flex:1 1 30%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/33760/small/image.jpg?1702964227" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">P</span></span><div><b>POPCAT</b><div class="v">$190k vol</div></div></div><div class="p dn">−4.1%</div></div>
+              <div class="tile upbg2" style="flex:1 1 28%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/36440/small/MEW.png?1711442286" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">M</span></span><div><b>MEW</b><div class="v">$160k vol</div></div></div><div class="p up">+2.2%</div></div>
             </div>
           </div>
           <div class="grp">
             <div class="gl"><span>AI</span><span>sector +1.4% [2]</span></div>
             <div class="tiles">
-              <div class="tile upbg2" style="flex:1 1 46%"><div><b>RENDER</b><div class="v">$310k vol</div></div><div class="p up">+3.8%</div></div>
-              <div class="tile dnbg2" style="flex:1 1 46%"><div><b>AIXY</b><div class="v">$90k vol</div></div><div class="p dn">−4.0%</div></div>
+              <div class="tile upbg2" style="flex:1 1 46%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/11636/small/rndr.png?1696511529" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">R</span></span><div><b>RENDER</b><div class="v">$310k vol</div></div></div><div class="p up">+3.8%</div></div>
+              <div class="tile dnbg2" style="flex:1 1 46%"><div class="trow"><span class="tile-logo-wrap"><span class="tile-logo-fb" style="display:flex" aria-hidden="true">A</span></span><div><b>AIXY</b><div class="v">$90k vol</div></div></div><div class="p dn">−4.0%</div></div>
             </div>
           </div>
           <div class="grp">
             <div class="gl"><span>DeFi</span><span>sector −0.8% [2]</span></div>
             <div class="tiles">
-              <div class="tile upbg2" style="flex:1 1 100%"><div><b>JUP</b><div class="v">$640k vol</div></div><div class="p up">+1.1%</div></div>
-              <div class="tile dnbg2" style="flex:1 1 100%"><div><b>RAY</b><div class="v">$220k vol</div></div><div class="p dn">−3.2%</div></div>
+              <div class="tile upbg2" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/34188/small/jup.png" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">J</span></span><div><b>JUP</b><div class="v">$640k vol</div></div></div><div class="p up">+1.1%</div></div>
+              <div class="tile dnbg2" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/13928/small/PSigc4ie_400x400.jpg?1696513668" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">R</span></span><div><b>RAY</b><div class="v">$220k vol</div></div></div><div class="p dn">−3.2%</div></div>
             </div>
           </div>
           <div class="grp">
             <div class="gl"><span>RWA</span><span>sector +0.5% [2]</span></div>
             <div class="tiles">
-              <div class="tile upbg2" style="flex:1 1 100%"><div><b>xSTOCK</b><div class="v">$80k vol</div></div><div class="p up">+2.0%</div></div>
+              <div class="tile upbg2" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><span class="tile-logo-fb" style="display:flex" aria-hidden="true">X</span></span><div><b>xSTOCK</b><div class="v">$80k vol</div></div></div><div class="p up">+2.0%</div></div>
             </div>
           </div>
           <div class="grp">
             <div class="gl"><span>Onchain, unlisted</span><span>no CoinGecko category</span></div>
             <div class="tiles">
-              <div class="tile upbg" style="flex:1 1 100%"><div><b>ORBIT</b><div class="v">$55k vol · 24h</div></div><div class="p up">+22.0%</div></div>
+              <div class="tile upbg" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><span class="tile-logo-fb" style="display:flex" aria-hidden="true">O</span></span><div><b>ORBIT</b><div class="v">$55k vol · 24h</div></div></div><div class="p up">+22.0%</div></div>
             </div>
           </div>
         </div>
@@ -84,5 +97,18 @@
     <div>GERAK v6 mockup · Long Tail · AI Agents</div>
   </footer>
 </div>
+<script>
+// Logo size follows the tile's rendered width (flex layout decides it):
+// >=120px -> 28px, 60-119px -> 18px, <60px -> logo hidden (symbol stays).
+function sizeTileLogos() {
+  document.querySelectorAll('.tile').forEach(function (t) {
+    var w = t.getBoundingClientRect().width;
+    t.classList.toggle('tile--hide-logo', w < 60);
+    t.classList.toggle('tile--sm-logo', w >= 60 && w < 120);
+  });
+}
+sizeTileLogos();
+window.addEventListener('resize', sizeTileLogos);
+</script>
 </body>
 </html>
