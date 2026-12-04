@@ -1,0 +1,1 @@
+{"dependencies":{"@gerak/core":"workspace:*"},"description":"GERAK API server: serves the app-v6 dashboard, fixture packs and briefs. Dry-run default, no signing, no spending.","name":"@gerak/api","private":true,"scripts":{"demo":"tsx src/server.ts --demo","dev":"tsx src/server.ts","pulse":"tsx src/pulse.ts","scan":"tsx src/scan.ts"},"type":"module","version":"0.1.0"}

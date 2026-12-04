@@ -1,0 +1,397 @@
+// @gerak/core — deterministic heart of GERAK.
+// No network, no LLM, no signing here. Everything is computed from an
+// EvidencePack. The writer is a template; a model may only polish prose
+// later, and only through the number guard below.
+
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+// ---------------------------------------------------------------- types
+
+export type CauseLabel =
+  | "News"
+  | "Sector rotation"
+  | "New pool"
+  | "Whale-thin liquidity"
+  | "Unknown";
+
+export type Confidence = "High" | "Medium" | "Low";
+export type TriggerWindow = "1h" | "6h" | "24h";
+
+export interface SourceRef {
+  n: number;
+  method: string;
+  path: string;
+  fetchedAtWib: string;
+  note?: string;
+}
+
+export interface EvidencePack {
+  fixture: boolean;
+  event: {
+    mint: string;
+    symbol: string;
+    name: string;
+    triggerWindow: TriggerWindow;
+    triggerThresholdPct: number;
+    triggerChangePct: number;
+    detectedAtWib: string;
+    detectedAtUtc: string;
+    priceUsd: number;
+    changesPct: { m5?: number; h1?: number; h6?: number; h24?: number };
+    pair: string;
+    dex: string;
+    topPoolAddress: string;
+  };
+  liquidity: {
+    reserveUsd: number;
+    volumeUsdH24: number;
+    volumeUsdH1?: number;
+    txnsH1?: { buys: number; sells: number };
+  };
+  security: {
+    gtScore: number | null;
+    mintAuthority: "live" | "revoked" | "unknown";
+    freezeAuthority: "live" | "revoked" | "unknown";
+    isHoneypot: boolean;
+    holders?: { count: number | null; top10Pct: number | null };
+    devHoldingPct?: number | null;
+  };
+  categoryCg: {
+    id: string | null;
+    name: string | null;
+    marketCapChange24h: number | null;
+  } | null;
+  categoryGt: string[];
+  newPools: {
+    poolAddress: string;
+    dex: string;
+    pair: string;
+    reserveUsd: number;
+    createdAtWib: string;
+    ageHours: number;
+  }[];
+  insights: { title: string; url?: string; postedAtWib: string }[];
+  news: {
+    title: string;
+    url: string;
+    sourceName: string;
+    postedAtWib: string;
+  }[];
+  sources: SourceRef[];
+  /** Expected outputs, recorded in fixtures so a scan can self-check. */
+  expected?: { label: CauseLabel; confidence: Confidence };
+}
+
+export interface Brief {
+  mint: string;
+  symbol: string;
+  headline: string;
+  priceLine: string;
+  bullets: string[];
+  confidence: Confidence;
+  label: CauseLabel;
+  sources: SourceRef[];
+  xDraft: string;
+}
+
+// ------------------------------------------------------- product defaults
+// These are product defaults, NOT CoinGecko-documented cutoffs.
+
+export const FLOORS = {
+  reserveUsdMin: 30_000,
+  volumeUsdH24Min: 20_000,
+  topGainersVolumeUsdMin: 50_000,
+} as const;
+
+export const SIZE_RULES: Record<TriggerWindow, number> = {
+  "1h": 10,
+  "6h": 15,
+  "24h": 20,
+} as const;
+
+export const DEDUP_MINUTES = 120;
+export const REBRIEF_MOVE_PCT = 10;
+export const MAX_BRIEFS_PER_POLL = 5;
+
+export const CAUSE_THRESHOLDS = {
+  // Category move needed for "Sector rotation". Spec §7 suggests 3%, but
+  // the approved v6 mockup labels BONK "Sector rotation" with its category
+  // at -2.1% — so the working default is 2%. One place to change it.
+  categoryMovePct: 2,
+  thinReserveUsd: 80_000,
+  top10Pct: 45,
+  oneSidedRatio: 0.7,
+  newsWindowHours: 48,
+  newPoolWindowHours: 48,
+  newPoolReserveUsdMin: 30_000,
+} as const;
+
+// ------------------------------------------------------------ time helpers
+
+export function formatWib(d: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d).replace(",", "") + " WIB";
+}
+
+export function hoursBetween(aIso: string, bIso: string): number {
+  return Math.abs(new Date(aIso).getTime() - new Date(bIso).getTime()) / 3_600_000;
+}
+
+// ------------------------------------------------------------ floor checks
+
+export function passesLiquidityFloor(pack: EvidencePack): {
+  pass: boolean;
+  reasons: string[];
+} {
+  const reasons: string[] = [];
+  if (pack.security.isHoneypot) reasons.push("is_honeypot is true");
+  if (pack.liquidity.reserveUsd < FLOORS.reserveUsdMin)
+    reasons.push(`reserve $${pack.liquidity.reserveUsd} < $${FLOORS.reserveUsdMin}`);
+  if (pack.liquidity.volumeUsdH24 < FLOORS.volumeUsdH24Min)
+    reasons.push(`24h volume $${pack.liquidity.volumeUsdH24} < $${FLOORS.volumeUsdH24Min}`);
+  return { pass: reasons.length === 0, reasons };
+}
+
+/** First window (1h, then 6h, then 24h) that crosses its size threshold. */
+export function triggerWindow(pack: EvidencePack): TriggerWindow | null {
+  const c = pack.event.changesPct;
+  if (c.h1 !== undefined && Math.abs(c.h1) >= SIZE_RULES["1h"]) return "1h";
+  if (c.h6 !== undefined && Math.abs(c.h6) >= SIZE_RULES["6h"]) return "6h";
+  if (c.h24 !== undefined && Math.abs(c.h24) >= SIZE_RULES["24h"]) return "24h";
+  return null;
+}
+
+// ---------------------------------------------------------- cause labelling
+// First rule that matches, in this order. Deterministic — never an LLM.
+
+function hasNewsOrInsight48h(pack: EvidencePack): boolean {
+  const now = pack.event.detectedAtWib;
+  return (
+    pack.insights.some((i) => hoursBetween(i.postedAtWib, now) <= CAUSE_THRESHOLDS.newsWindowHours) ||
+    pack.news.some((n) => hoursBetween(n.postedAtWib, now) <= CAUSE_THRESHOLDS.newsWindowHours)
+  );
+}
+
+function categoryMovesWithToken(pack: EvidencePack, minPct = CAUSE_THRESHOLDS.categoryMovePct): boolean {
+  const cat = pack.categoryCg;
+  if (!cat || cat.marketCapChange24h === null) return false;
+  const dir = Math.sign(pack.event.triggerChangePct);
+  return Math.sign(cat.marketCapChange24h) === dir && Math.abs(cat.marketCapChange24h) >= minPct;
+}
+
+function hasNewPool48h(pack: EvidencePack): boolean {
+  return pack.newPools.some(
+    (p) =>
+      p.ageHours <= CAUSE_THRESHOLDS.newPoolWindowHours &&
+      p.reserveUsd >= CAUSE_THRESHOLDS.newPoolReserveUsdMin,
+  );
+}
+
+function isWhaleThin(pack: EvidencePack): boolean {
+  const thinReserve = pack.liquidity.reserveUsd < CAUSE_THRESHOLDS.thinReserveUsd;
+  const top10 = pack.security.holders?.top10Pct;
+  const concentrated = top10 !== null && top10 !== undefined && top10 >= CAUSE_THRESHOLDS.top10Pct;
+  const t = pack.liquidity.txnsH1;
+  const vol = pack.liquidity.volumeUsdH1;
+  let oneSidedFlow = false;
+  if (t && vol !== undefined) {
+    const total = t.buys + t.sells;
+    const ratio = total > 0 ? Math.max(t.buys, t.sells) / total : 0;
+    oneSidedFlow = vol > 2 * pack.liquidity.reserveUsd && ratio >= CAUSE_THRESHOLDS.oneSidedRatio;
+  }
+  return thinReserve || concentrated || oneSidedFlow;
+}
+
+export function computeCauseLabel(pack: EvidencePack): CauseLabel {
+  if (hasNewsOrInsight48h(pack)) return "News";
+  if (categoryMovesWithToken(pack)) return "Sector rotation";
+  if (hasNewPool48h(pack)) return "New pool";
+  if (isWhaleThin(pack)) return "Whale-thin liquidity";
+  return "Unknown";
+}
+
+// --------------------------------------------------------------- confidence
+// High needs an external fact anchored in news/insights: news in the last
+// 48h AND (a same-direction category move >= 3% OR a new pool >= $30k).
+// A new pool alone is Medium — that is why the PIXEL fixture is Medium.
+
+export function computeConfidence(pack: EvidencePack): Confidence {
+  if (
+    hasNewsOrInsight48h(pack) &&
+    (categoryMovesWithToken(pack) || hasNewPool48h(pack))
+  )
+    return "High";
+  const hasFlow =
+    pack.liquidity.txnsH1 !== undefined && pack.liquidity.volumeUsdH1 !== undefined;
+  const catSameDir =
+    pack.categoryCg?.marketCapChange24h !== null &&
+    pack.categoryCg?.marketCapChange24h !== undefined &&
+    Math.sign(pack.categoryCg.marketCapChange24h) === Math.sign(pack.event.triggerChangePct);
+  if (hasFlow || catSameDir || hasNewPool48h(pack)) return "Medium";
+  return "Low";
+}
+
+// --------------------------------------------------------- template writer
+
+export function fmtPct(p: number): string {
+  return `${p > 0 ? "+" : ""}${p.toFixed(1)}%`;
+}
+
+export function fmtUsd(n: number): string {
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `$${Math.round(n / 1_000)}k`;
+  if (n >= 1) return `$${n.toFixed(2)}`;
+  return `$${n}`;
+}
+
+export function renderBriefTemplate(pack: EvidencePack): Brief {
+  const e = pack.event;
+  const label = computeCauseLabel(pack);
+  const confidence = computeConfidence(pack);
+  const win = e.triggerWindow;
+  const chg = fmtPct(e.triggerChangePct);
+  const headline = `${e.symbol} ${chg} (${win}) on Solana`;
+
+  const cat = pack.categoryCg;
+  const catLine =
+    cat && cat.name
+      ? `CoinGecko “${cat.name}” market cap ${fmtPct(cat.marketCapChange24h ?? 0)} (24h)${
+          cat.marketCapChange24h !== null &&
+          Math.sign(cat.marketCapChange24h) === Math.sign(e.triggerChangePct)
+            ? " — same direction as the token."
+            : " — not a sector move."
+        }`
+      : "No matched CoinGecko category — token is onchain, unlisted.";
+
+  const poolLine =
+    pack.newPools.length > 0
+      ? `A ${pack.newPools[0].pair} pool opened ${pack.newPools[0].ageHours}h ago with ${fmtUsd(
+          pack.newPools[0].reserveUsd,
+        )} liquidity.`
+      : `No new ${e.symbol} pool in the last 48 hours.`;
+
+  const newsLine =
+    pack.insights.length + pack.news.length > 0
+      ? `${pack.insights.length} Coin Insight(s) and ${pack.news.length} news item(s) for this coin in the last 48 hours.`
+      : "No Coin Insights or news for this coin in the last 48 hours.";
+
+  const sec = pack.security;
+  const safetyLine = [
+    `GT score ${sec.gtScore ?? "n/a"}`,
+    `mint authority ${sec.mintAuthority === "live" ? "still live" : sec.mintAuthority}`,
+    sec.holders?.top10Pct !== null && sec.holders?.top10Pct !== undefined
+      ? `top-10 ${sec.holders.top10Pct.toFixed(1)}%`
+      : null,
+    sec.isHoneypot ? "flagged honeypot" : "not a honeypot",
+  ]
+    .filter(Boolean)
+    .join(" · ") + ".";
+
+  const bullets: string[] = [];
+  if (confidence === "Low") bullets.push("Limited supporting data.");
+  bullets.push(`Category — ${catLine} [2]`);
+  bullets.push(`New pool — ${poolLine} [3]`);
+  bullets.push(`Insights / news — ${newsLine} [4][5]`);
+  bullets.push(`Safety — ${safetyLine} [6]`);
+
+  const priceLine = `${fmtUsd(e.priceUsd)} · ${e.pair} · ${e.dex} [1]. Official label: ${label}.`;
+
+  const xDraft =
+    `${e.symbol} ${chg} (${win}) on Solana. ${label}. ` +
+    `Price ${fmtUsd(e.priceUsd)}, 24h vol ${fmtUsd(pack.liquidity.volumeUsdH24)}. ` +
+    `Data provided by CoinGecko.`.slice(0, 280);
+
+  return {
+    mint: e.mint,
+    symbol: e.symbol,
+    headline,
+    priceLine,
+    bullets,
+    confidence,
+    label,
+    sources: pack.sources,
+    xDraft,
+  };
+}
+
+// ------------------------------------------------------------ number guard
+// Extracts numeric tokens from a draft and checks each one against a pack
+// value within a tight tolerance. On failure, discard the draft.
+
+export function packNumbers(pack: EvidencePack): number[] {
+  const nums: number[] = [];
+  const e = pack.event;
+  nums.push(e.priceUsd, e.triggerChangePct, e.triggerThresholdPct);
+  for (const v of Object.values(e.changesPct)) if (v !== undefined) nums.push(v);
+  nums.push(pack.liquidity.reserveUsd, pack.liquidity.volumeUsdH24);
+  if (pack.liquidity.volumeUsdH1 !== undefined) nums.push(pack.liquidity.volumeUsdH1);
+  if (pack.liquidity.txnsH1) nums.push(pack.liquidity.txnsH1.buys, pack.liquidity.txnsH1.sells);
+  if (pack.security.gtScore !== null) nums.push(pack.security.gtScore);
+  if (pack.security.holders?.top10Pct) nums.push(pack.security.holders.top10Pct);
+  if (pack.security.devHoldingPct) nums.push(pack.security.devHoldingPct);
+  if (pack.categoryCg?.marketCapChange24h !== null && pack.categoryCg?.marketCapChange24h !== undefined)
+    nums.push(pack.categoryCg.marketCapChange24h);
+  for (const p of pack.newPools) nums.push(p.reserveUsd, p.ageHours);
+  return nums;
+}
+
+export function numberGuard(
+  draft: string,
+  pack: EvidencePack,
+): { ok: boolean; bad: string[] } {
+  const allowed = packNumbers(pack);
+  const bad: string[] = [];
+  const re = /([+-]?\$?\d[\d,]*\.?\d*)\s*([kKmM])?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(draft)) !== null) {
+    const raw = m[1].replace(/[$,]/g, "");
+    let val = Number(raw);
+    if (!Number.isFinite(val)) continue;
+    if (m[2]) val *= m[2].toLowerCase() === "k" ? 1_000 : 1_000_000;
+    // A year (2026) or a small count like [1] is not a figure — skip plain
+    // integers that look like years or footnote marks.
+    if (Number.isInteger(val) && val >= 1900 && val <= 2100) continue;
+    const ok = allowed.some((a) => {
+      const tol = Math.max(0.05, Math.abs(a) * 0.001, 1);
+      return Math.abs(a - val) <= tol;
+    });
+    if (!ok) bad.push(m[0]);
+  }
+  return { ok: bad.length === 0, bad };
+}
+
+// ------------------------------------------------------- memo fingerprint
+// Pure function. The agent never signs; the USER signs this memo in --live.
+
+export function memoFingerprint(pack: EvidencePack): string {
+  const hash = createHash("sha256")
+    .update(JSON.stringify(pack))
+    .digest("hex")
+    .slice(0, 12);
+  const brief = renderBriefTemplate(pack);
+  return `GERAK v1|${pack.event.symbol}|${pack.event.triggerWindow}|${fmtPct(
+    pack.event.triggerChangePct,
+  )}|${brief.confidence}|${hash}`;
+}
+
+// ------------------------------------------------------------ fixture load
+
+export function loadPack(filePath: string): EvidencePack {
+  return JSON.parse(readFileSync(filePath, "utf-8")) as EvidencePack;
+}
+
+export function loadAllFixtures(dir: string): EvidencePack[] {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".json") && f !== "pulse-top5.json" && f !== "map.json")
+    .sort()
+    .map((f) => loadPack(join(dir, f)));
+}

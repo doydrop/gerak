@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=1440"/>
+<title>GERAK — Map</title>
+<link rel="stylesheet" href="styles.css"/>
+</head>
+<body class="app-page">
+<div class="app">
+  <div class="ribbon"></div>
+  <header class="top">
+    <a class="brand" href="index.html">GERAK</a>
+    <div class="tag">Why did it move?</div>
+    <nav class="tabs"><a class="tab" href="live.html">Live</a><a class="tab on" href="map.html">Map</a><a class="tab" href="arena.html">Arena</a><a class="tab" href="pulse.html">Pulse</a><a class="tab" href="ask.html">Ask</a><a class="tab" href="about.html">About</a></nav>
+    <div class="pills">
+      <a class="home" href="index.html">← Home</a>
+      <span class="pill dry">Dry-run</span>
+      <span class="pill ex">Example data</span>
+    </div>
+    <div class="clock">4 Dec 2026, 18:22 WIB</div>
+  </header>
+  <div class="body">
+    <div class="credits">
+      <span class="credit sol">Built on Solana</span>
+      <span class="credit cg">Powered by CoinGecko API</span>
+      <span class="credit st">Long Tail Hackathon by Superteam x CoinGecko</span>
+    </div>
+
+    <div class="mapwrap">
+      <section class="card treemap">
+        <div class="hd"><h2>Peta Gerak</h2><span>Size = 24h volume · Color = % change · CoinGecko categories · fixture sample</span></div>
+        <div class="tree">
+          <div class="grp meme">
+            <div class="gl"><span>Solana Meme</span><span>sector −2.1% (24h) [2]</span></div>
+            <div class="tiles">
+              <a class="tile upbg" href="live.html" style="flex:1.4 1 54%"><div><b>PIXEL</b><div class="v">$210k vol · 1h</div></div><div class="p up">+18.4%</div></a>
+              <a class="tile dnbg" href="ask.html" style="flex:1 1 40%"><div><b>BONK</b><div class="v">$1.8M vol · 6h</div></div><div class="p dn">−16.2%</div></a>
+              <div class="tile upbg2" style="flex:1 1 32%"><div><b>WIF</b><div class="v">$420k vol</div></div><div class="p up">+0.6%</div></div>
+              <div class="tile dnbg2" style="flex:1 1 30%"><div><b>POPCAT</b><div class="v">$190k vol</div></div><div class="p dn">−4.1%</div></div>
+              <div class="tile upbg2" style="flex:1 1 28%"><div><b>MEW</b><div class="v">$160k vol</div></div><div class="p up">+2.2%</div></div>
+            </div>
+          </div>
+          <div class="grp">
+            <div class="gl"><span>AI</span><span>sector +1.4% [2]</span></div>
+            <div class="tiles">
+              <div class="tile upbg2" style="flex:1 1 46%"><div><b>RENDER</b><div class="v">$310k vol</div></div><div class="p up">+3.8%</div></div>
+              <div class="tile dnbg2" style="flex:1 1 46%"><div><b>AIXY</b><div class="v">$90k vol</div></div><div class="p dn">−4.0%</div></div>
+            </div>
+          </div>
+          <div class="grp">
+            <div class="gl"><span>DeFi</span><span>sector −0.8% [2]</span></div>
+            <div class="tiles">
+              <div class="tile upbg2" style="flex:1 1 100%"><div><b>JUP</b><div class="v">$640k vol</div></div><div class="p up">+1.1%</div></div>
+              <div class="tile dnbg2" style="flex:1 1 100%"><div><b>RAY</b><div class="v">$220k vol</div></div><div class="p dn">−3.2%</div></div>
+            </div>
+          </div>
+          <div class="grp">
+            <div class="gl"><span>RWA</span><span>sector +0.5% [2]</span></div>
+            <div class="tiles">
+              <div class="tile upbg2" style="flex:1 1 100%"><div><b>xSTOCK</b><div class="v">$80k vol</div></div><div class="p up">+2.0%</div></div>
+            </div>
+          </div>
+          <div class="grp">
+            <div class="gl"><span>Onchain, unlisted</span><span>no CoinGecko category</span></div>
+            <div class="tiles">
+              <div class="tile upbg" style="flex:1 1 100%"><div><b>ORBIT</b><div class="v">$55k vol · 24h</div></div><div class="p up">+22.0%</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <aside class="card side">
+        <div class="hd"><h2>Legend</h2><span>Example set</span></div>
+        <div class="leg"><span class="dn" style="font-size:11px;font-weight:700">Down</span><div class="bar"></div><span class="up" style="font-size:11px;font-weight:700">Up</span></div>
+        <p class="fact">Tile <strong>size</strong> is 24h volume. Tile <strong>color</strong> is the trigger-window % change. Groups use official CoinGecko categories[2]. Tokens without a coin id go to <strong>Onchain, unlisted</strong> — GeckoTerminal tags are not mixed in.</p>
+        <p class="fact">Click a tile to open its Live brief. PIXEL is the standout in Solana Meme even though the sector itself is <span class="dn">−2.1%</span> — that is why its official label is New pool, not sector rotation.</p>
+        <p class="fact" style="font-size:10px;color:var(--faint)">Sources: [1] token/pool data · [2] /coins/categories · scan universe from trending + new Solana pools. Figures are fixture sample, not a live run.</p>
+      </aside>
+    </div>
+
+  </div>
+  <footer class="foot">
+    <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
+    <div>GERAK v6 mockup · Long Tail · AI Agents</div>
+  </footer>
+</div>
+</body>
+</html>

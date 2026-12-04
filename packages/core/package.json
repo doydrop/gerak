@@ -1,0 +1,1 @@
+{"description":"GERAK core: evidence pack types, deterministic cause labels, template writer, number guard.","exports":{".":"./src/index.ts"},"main":"./src/index.ts","name":"@gerak/core","private":true,"type":"module","types":"./src/index.ts","version":"0.1.0"}
