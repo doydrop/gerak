@@ -6,17 +6,69 @@
 <title>GERAK — Map</title>
 <link rel="stylesheet" href="styles.css"/>
 <style>
-/* Token logos on treemap tiles (added after v6): logo left of the symbol.
-   Big tiles (>=120px wide): 28px. Small tiles (60-119px): 18px.
-   Under 60px: hidden. Fallback is a magenta circle with the symbol's
-   first letter in the v6 palette — never a broken image icon. */
-.tile .trow{display:flex;align-items:center;gap:8px;min-width:0}
-.tile .trow>div{min-width:0}
-.tile-logo-wrap{flex:none;display:flex;align-items:center;justify-content:center}
-.tile-logo{width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;background:rgba(255,255,255,.08)}
-.tile-logo-fb{width:28px;height:28px;border-radius:50%;display:none;align-items:center;justify-content:center;font-weight:800;font-size:14px;line-height:1;color:#fff;background:var(--sol-g)}
-.tile--sm-logo .tile-logo,.tile--sm-logo .tile-logo-fb{width:18px;height:18px;font-size:10px}
-.tile--hide-logo .tile-logo-wrap{display:none}
+/* Bubble map (v7). Chrome, palette and fonts are v6; only the map area
+   changed from treemap tiles to bubbles. Positions come from bubble.js
+   (circle packing), not from this file — the mockup's fixed coordinates were
+   only the visual reference. */
+.bmap{padding:10px 12px;display:flex;flex-direction:column;min-height:0}
+.stage{flex:1;position:relative;min-height:0;overflow:hidden}
+.stage .grp{position:absolute;margin:0}
+.stage .grp .gl{position:relative;z-index:1}
+.bubble{
+  position:absolute;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  transform:translate(-50%,-50%);gap:2px;text-decoration:none;color:inherit;box-sizing:border-box;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14);
+}
+.bubble .logo{
+  flex:none;border-radius:50%;overflow:hidden;background:#1a1020;
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.16);
+}
+.bubble .logo img{width:100%;height:100%;object-fit:cover;display:block}
+.bubble .logo.letter{
+  display:flex;align-items:center;justify-content:center;
+  font-family:Archivo,Inter,sans-serif;font-weight:800;font-stretch:semi-expanded;
+  font-variation-settings:"wdth" 112;color:#fff;line-height:1;letter-spacing:.02em;
+}
+.bubble .meta{display:flex;flex-direction:column;align-items:center;line-height:1.05;text-align:center;padding:0 6px}
+.bubble .meta b{font-weight:800;letter-spacing:-.02em;font-family:Archivo,Inter,sans-serif;font-stretch:semi-expanded;font-variation-settings:"wdth" 112}
+.bubble .meta .p{font-weight:800;font-variant-numeric:tabular-nums;font-family:Archivo,Inter,sans-serif;font-stretch:semi-expanded}
+.bubble.tiny .meta{display:none}
+.blab{position:absolute;top:calc(100% + 5px);left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap;pointer-events:none;line-height:1.15}
+.blab b{display:block;font-family:Archivo,Inter,sans-serif;font-weight:800;font-size:9px;letter-spacing:.04em;font-stretch:semi-expanded;font-variation-settings:"wdth" 112}
+.blab .p{display:block;font-weight:800;font-size:10px;font-variant-numeric:tabular-nums}
+.bubble:hover,.bubble.on,.bubble:focus-visible{
+  z-index:6;
+  box-shadow:
+    0 0 0 3px rgba(255,139,230,.95),
+    0 0 0 7px rgba(255,139,230,.22),
+    0 10px 28px rgba(0,0,0,.35),
+    inset 0 1px 0 rgba(255,255,255,.16);
+  outline:none;
+}
+.tip{
+  display:none;
+  position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);
+  width:168px;padding:10px 12px;border-radius:12px;
+  background:rgba(22,14,28,.96);border:1px solid rgba(255,139,230,.4);
+  box-shadow:0 14px 36px rgba(0,0,0,.5);z-index:7;text-align:left;cursor:default;
+}
+.bubble:hover .tip,.bubble.on .tip{display:block}
+.tip:before{
+  content:"";position:absolute;left:-6px;top:50%;margin-top:-6px;
+  border:6px solid transparent;border-right-color:rgba(255,139,230,.4);border-left:0;
+}
+.tip:after{
+  content:"";position:absolute;left:-4px;top:50%;margin-top:-5px;
+  border:5px solid transparent;border-right-color:rgba(22,14,28,.96);border-left:0;
+}
+.tip.flip{left:auto;right:calc(100% + 14px)}
+.tip.flip:before{left:auto;right:-6px;border-right:0;border-left-color:rgba(255,139,230,.4)}
+.tip.flip:after{left:auto;right:-4px;border-right:0;border-left-color:rgba(22,14,28,.96)}
+.tip-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.tip-name{font-family:Archivo,Inter,sans-serif;font-weight:800;font-size:14px;letter-spacing:-.02em;font-stretch:semi-expanded}
+.tip-px{font-family:Archivo,Inter,sans-serif;font-weight:800;font-size:18px;font-variant-numeric:tabular-nums;letter-spacing:-.03em;font-stretch:semi-expanded}
+.tip-sub{font-size:10px;color:var(--muted);margin-top:3px}
+.map-err{padding:24px;font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body class="app-page">
@@ -41,52 +93,15 @@
     </div>
 
     <div class="mapwrap">
-      <section class="card treemap">
+      <section class="card bmap">
         <div class="hd"><h2>Peta Gerak</h2><span>Size = 24h volume · Color = % change · CoinGecko categories · fixture sample</span></div>
-        <div class="tree">
-          <div class="grp meme">
-            <div class="gl"><span>Solana Meme</span><span>sector −2.1% (24h) [2]</span></div>
-            <div class="tiles">
-              <a class="tile upbg" href="live.html" style="flex:1.4 1 54%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/35100/small/pixel-icon.png?1708339519" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">P</span></span><div><b>PIXEL</b><div class="v">$210k vol · 1h</div></div></div><div class="p up">+18.4%</div></a>
-              <a class="tile dnbg" href="ask.html" style="flex:1 1 40%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/28600/small/bonk.jpg?1696527587" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">B</span></span><div><b>BONK</b><div class="v">$1.8M vol · 6h</div></div></div><div class="p dn">−16.2%</div></a>
-              <div class="tile upbg2" style="flex:1 1 32%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/33566/small/dogwifhat.jpg?1702499428" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">W</span></span><div><b>WIF</b><div class="v">$420k vol</div></div></div><div class="p up">+0.6%</div></div>
-              <div class="tile dnbg2" style="flex:1 1 30%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/33760/small/image.jpg?1702964227" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">P</span></span><div><b>POPCAT</b><div class="v">$190k vol</div></div></div><div class="p dn">−4.1%</div></div>
-              <div class="tile upbg2" style="flex:1 1 28%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/36440/small/MEW.png?1711442286" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">M</span></span><div><b>MEW</b><div class="v">$160k vol</div></div></div><div class="p up">+2.2%</div></div>
-            </div>
-          </div>
-          <div class="grp">
-            <div class="gl"><span>AI</span><span>sector +1.4% [2]</span></div>
-            <div class="tiles">
-              <div class="tile upbg2" style="flex:1 1 46%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/11636/small/rndr.png?1696511529" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">R</span></span><div><b>RENDER</b><div class="v">$310k vol</div></div></div><div class="p up">+3.8%</div></div>
-              <div class="tile dnbg2" style="flex:1 1 46%"><div class="trow"><span class="tile-logo-wrap"><span class="tile-logo-fb" style="display:flex" aria-hidden="true">A</span></span><div><b>AIXY</b><div class="v">$90k vol</div></div></div><div class="p dn">−4.0%</div></div>
-            </div>
-          </div>
-          <div class="grp">
-            <div class="gl"><span>DeFi</span><span>sector −0.8% [2]</span></div>
-            <div class="tiles">
-              <div class="tile upbg2" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/34188/small/jup.png" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">J</span></span><div><b>JUP</b><div class="v">$640k vol</div></div></div><div class="p up">+1.1%</div></div>
-              <div class="tile dnbg2" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><img class="tile-logo" src="https://coin-images.coingecko.com/coins/images/13928/small/PSigc4ie_400x400.jpg?1696513668" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="tile-logo-fb" aria-hidden="true">R</span></span><div><b>RAY</b><div class="v">$220k vol</div></div></div><div class="p dn">−3.2%</div></div>
-            </div>
-          </div>
-          <div class="grp">
-            <div class="gl"><span>RWA</span><span>sector +0.5% [2]</span></div>
-            <div class="tiles">
-              <div class="tile upbg2" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><span class="tile-logo-fb" style="display:flex" aria-hidden="true">X</span></span><div><b>xSTOCK</b><div class="v">$80k vol</div></div></div><div class="p up">+2.0%</div></div>
-            </div>
-          </div>
-          <div class="grp">
-            <div class="gl"><span>Onchain, unlisted</span><span>no CoinGecko category</span></div>
-            <div class="tiles">
-              <div class="tile upbg" style="flex:1 1 100%"><div class="trow"><span class="tile-logo-wrap"><span class="tile-logo-fb" style="display:flex" aria-hidden="true">O</span></span><div><b>ORBIT</b><div class="v">$55k vol · 24h</div></div></div><div class="p up">+22.0%</div></div>
-            </div>
-          </div>
-        </div>
+        <div class="stage" id="stage"></div>
       </section>
       <aside class="card side">
         <div class="hd"><h2>Legend</h2><span>Example set</span></div>
         <div class="leg"><span class="dn" style="font-size:11px;font-weight:700">Down</span><div class="bar"></div><span class="up" style="font-size:11px;font-weight:700">Up</span></div>
-        <p class="fact">Tile <strong>size</strong> is 24h volume. Tile <strong>color</strong> is the trigger-window % change. Groups use official CoinGecko categories[2]. Tokens without a coin id go to <strong>Onchain, unlisted</strong> — GeckoTerminal tags are not mixed in.</p>
-        <p class="fact">Click a tile to open its Live brief. PIXEL is the standout in Solana Meme even though the sector itself is <span class="dn">−2.1%</span> — that is why its official label is New pool, not sector rotation.</p>
+        <p class="fact">Bubble <strong>size</strong> is 24h volume. Bubble <strong>color</strong> is the trigger-window % change. Groups use official CoinGecko categories[2]. Tokens without a coin id go to <strong>Onchain, unlisted</strong> — GeckoTerminal tags are not mixed in.</p>
+        <p class="fact">Click a bubble to open its Live brief. PIXEL is the standout in Solana Meme even though the sector itself is <span class="dn">−2.1%</span> — that is why its official label is New pool, not sector rotation.</p>
         <p class="fact" style="font-size:10px;color:var(--faint)">Sources: [1] token/pool data · [2] /coins/categories · scan universe from trending + new Solana pools. Figures are fixture sample, not a live run.</p>
       </aside>
     </div>
@@ -94,21 +109,152 @@
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div>GERAK v6 mockup · Long Tail · AI Agents</div>
+    <div>GERAK v7 mockup · Long Tail · AI Agents</div>
   </footer>
 </div>
-<script>
-// Logo size follows the tile's rendered width (flex layout decides it):
-// >=120px -> 28px, 60-119px -> 18px, <60px -> logo hidden (symbol stays).
-function sizeTileLogos() {
-  document.querySelectorAll('.tile').forEach(function (t) {
-    var w = t.getBoundingClientRect().width;
-    t.classList.toggle('tile--hide-logo', w < 60);
-    t.classList.toggle('tile--sm-logo', w >= 60 && w < 120);
-  });
+<script type="module">
+import { packBubbles, bubbleColors, logoSizeFor, metaFontFor, chipClassFor, fmtUsd, fmtPrice, padRect, PAD_RECTS, STAGE_W, STAGE_H } from "./bubble.js";
+
+const stage = document.getElementById("stage");
+
+function signedPct(n) {
+  return (n < 0 ? "−" : "+") + Math.abs(n).toFixed(1) + "%";
 }
-sizeTileLogos();
-window.addEventListener('resize', sizeTileLogos);
+
+function letterFallback(logoEl, symbol, size) {
+  logoEl.classList.add("letter");
+  logoEl.textContent = symbol[0].toUpperCase();
+  logoEl.style.fontSize = Math.round(size * 0.45) + "px";
+  logoEl.style.background = "linear-gradient(135deg,var(--sol-p),var(--sol-g))";
+}
+
+function makeLogo(tile, d) {
+  const size = logoSizeFor(d);
+  const logo = document.createElement("div");
+  logo.className = "logo";
+  logo.style.width = size + "px";
+  logo.style.height = size + "px";
+  if (tile.logoUrl) {
+    const img = document.createElement("img");
+    img.src = tile.logoUrl;
+    img.alt = "";
+    img.loading = "lazy";
+    img.onerror = () => { img.remove(); letterFallback(logo, tile.symbol, size); };
+    logo.appendChild(img);
+  } else {
+    letterFallback(logo, tile.symbol, size);
+  }
+  return logo;
+}
+
+function makeTip(tile) {
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  const top = document.createElement("div");
+  top.className = "tip-top";
+  const name = document.createElement("div");
+  name.className = "tip-name";
+  name.textContent = tile.symbol;
+  const chip = document.createElement("span");
+  chip.className = "chip " + chipClassFor(tile.label ?? "Unknown");
+  chip.textContent = tile.label ?? "Unknown";
+  top.append(name, chip);
+  const px = document.createElement("div");
+  px.className = "tip-px " + (tile.changePct >= 0 ? "up" : "dn");
+  px.textContent = fmtPrice(tile.priceUsd ?? 0);
+  const sub = document.createElement("div");
+  sub.className = "tip-sub";
+  sub.textContent = `${fmtUsd(tile.volumeUsdH24)} vol · ${tile.window} window`;
+  tip.append(top, px, sub);
+  return tip;
+}
+
+function makeBubble(tile, pos) {
+  const { x, y, d, tiny } = pos;
+  const a = document.createElement("a");
+  a.className = "bubble" + (tiny ? " tiny" : "");
+  a.href = "live.html";
+  a.style.left = x + "px";
+  a.style.top = y + "px";
+  a.style.width = d + "px";
+  a.style.height = d + "px";
+  const colors = bubbleColors(tile.changePct);
+  a.style.background = colors.fill;
+  a.style.border = `1.5px solid ${colors.border}`;
+  a.setAttribute("aria-label", `${tile.symbol} ${signedPct(tile.changePct)}`);
+  a.appendChild(makeLogo(tile, d));
+  if (tiny) {
+    const blab = document.createElement("div");
+    blab.className = "blab";
+    const b = document.createElement("b");
+    b.textContent = tile.symbol;
+    const p = document.createElement("span");
+    p.className = "p " + (tile.changePct >= 0 ? "up" : "dn");
+    p.textContent = signedPct(tile.changePct);
+    blab.append(b, p);
+    a.appendChild(blab);
+  } else {
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const fonts = metaFontFor(d);
+    const b = document.createElement("b");
+    b.style.fontSize = fonts.symbol + "px";
+    b.textContent = tile.symbol;
+    const p = document.createElement("div");
+    p.className = "p " + (tile.changePct >= 0 ? "up" : "dn");
+    p.style.fontSize = fonts.pct + "px";
+    p.textContent = signedPct(tile.changePct);
+    meta.append(b, p);
+    a.appendChild(meta);
+  }
+  const tip = makeTip(tile);
+  if (x > STAGE_W / 2) tip.classList.add("flip");
+  a.appendChild(tip);
+  return a;
+}
+
+function render(data) {
+  stage.style.height = STAGE_H + "px";
+  let extra = 0;
+  let maxBottom = STAGE_H;
+  for (const g of data.groups ?? []) {
+    const known = Object.prototype.hasOwnProperty.call(PAD_RECTS, g.name);
+    const pad = padRect(g.name, known ? 0 : extra);
+    if (!known) extra++;
+    maxBottom = Math.max(maxBottom, pad.y + pad.h + 12);
+    const padEl = document.createElement("div");
+    padEl.className = "grp" + (g.name === "Solana Meme" ? " meme" : "");
+    padEl.style.left = pad.x + "px";
+    padEl.style.top = pad.y + "px";
+    padEl.style.width = pad.w + "px";
+    padEl.style.height = pad.h + "px";
+    const gl = document.createElement("div");
+    gl.className = "gl";
+    const name = document.createElement("span");
+    name.textContent = g.name;
+    const sector = document.createElement("span");
+    sector.textContent = g.sectorChange24h == null
+      ? "no CoinGecko category"
+      : `sector ${signedPct(g.sectorChange24h)} (24h) [2]`;
+    gl.append(name, sector);
+    padEl.appendChild(gl);
+    stage.appendChild(padEl);
+    const placed = packBubbles(g.tiles ?? [], pad);
+    if (!placed) continue;
+    g.tiles.forEach((t, i) => stage.appendChild(makeBubble(t, placed[i])));
+  }
+  stage.style.height = maxBottom + "px";
+}
+
+fetch("/api/map")
+  .then((r) => r.json())
+  .then(render)
+  .catch(() => {
+    const err = document.createElement("div");
+    err.className = "map-err";
+    err.textContent = "Map failed to load. Try reloading the page.";
+    stage.appendChild(err);
+  });
 </script>
 </body>
 </html>

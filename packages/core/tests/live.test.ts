@@ -853,20 +853,7 @@ describe("token logos", () => {
     assert.ok(tiles.filter((t) => t.logoUrl).length >= 8, "most tiles have a real logo");
   });
 
-  it("map page: lazy logos, letter fallback, 28/18px sizes, hidden under 60px", () => {
-    const html = readFileSync(resolve("apps/web/map.html"), "utf-8");
-    assert.equal((html.match(/loading="lazy"/g) ?? []).length, 8, "8 real logos are lazy-loaded");
-    assert.ok(html.includes("onerror=\"this.style.display='none';this.nextElementSibling.style.display='flex'\""), "broken img swaps to the fallback");
-    assert.ok(html.includes("tile--hide-logo"), "hide rule exists");
-    assert.ok(html.includes("w < 60"), "tiles under 60px hide the logo");
-    assert.ok(html.includes("tile--sm-logo"), "small-tile rule exists");
-    assert.ok(html.includes(".tile-logo{width:28px;height:28px"), "big tiles get 28px");
-    assert.ok(html.includes(".tile--sm-logo .tile-logo,.tile--sm-logo .tile-logo-fb{width:18px;height:18px"), "small tiles get 18px");
-    assert.ok(html.includes("background:var(--sol-g)"), "fallback circle uses the v6 palette");
-    // 11 logo wraps in the tiles + 2 mentions in the CSS rules.
-    assert.equal((html.match(/tile-logo-wrap/g) ?? []).length, 13);
-    for (const sym of ["PIXEL", "BONK", "WIF", "POPCAT", "MEW", "RENDER", "AIXY", "JUP", "RAY", "xSTOCK", "ORBIT"]) {
-      assert.ok(html.includes(`<b>${sym}</b>`), `${sym} tile still present`);
-    }
-  });
+  // NOTE: the treemap assertions that used to live here (static tile logos,
+  // 28/18px rules, hide-under-60px) were removed with the treemap itself.
+  // The bubble map's page + fixture guards live in bubble.test.ts.
 });

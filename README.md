@@ -51,7 +51,7 @@ Kalau nanti ada `--live`, itu artinya GERAK boleh nelpon API CoinGecko beneran (
 ## Yang ada di dalam
 
 - **Live** — feed token yang gerak tajem + brief bersumber. Contoh: PIXEL +18.4% (1h), label New pool.
-- **Map (Peta Gerak)** — treemap per kategori CoinGecko. Ukuran kotak = volume 24 jam, warna = % perubahan.
+- **Map (Peta Gerak)** — bubble map per kategori CoinGecko (mockup v7). Luas bubble = volume 24 jam, warna = % perubahan di window trigger; bubble di-pack di dalam pad kategorinya (tanpa tumpang tindih), logo di dalam bubble, hover = tooltip (harga, vol 24j, window, chip label), klik = buka brief Live.
 - **Arena** — tebak kenapa token gerak, sebelum buktinya dibuka. Poin +10 kalau benar, 0 kalau salah. Poin cuma kesimpen di browser kamu. Nggak ada duit, nggak ada taruhan.
 - **Pulse** — kartu Daily Pulse top-5 (1200×675). GERAK nggak pernah nge-post kartu ini. Kamu yang download/copy terus paste sendiri kalau mau.
 - **Ask (Tanya GERAK)** — tanya "why did BONK drop?" dan dijawab dari evidence pack, pakai sitasi.
@@ -156,10 +156,10 @@ pnpm dev --live             # dashboard + API sajikan brief live (bukan fixture)
 
 Tanpa `--live`, semuanya tetap dry-run fixture seperti milestone 1. Tanpa key, `--live` gagal tertutup (exit 2, pesan jelas). Signing tetap dry-run — server tidak pernah sign; memo di-sign user di wallet-nya sendiri (hari ke-6).
 
-Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Map/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API). Live run pertama 4 Des 13:39 WIB BERHASIL dari laptop (Ping OK, 71 kandidat, 2 brief asli: Jesus +2402,2% dan QEPE −26,8%; 151 call, 67,2 dtk).
+Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API). Map sudah nyambung ke `/api/map` (bubble map v7, dirender dari data). Live run pertama 4 Des 13:39 WIB BERHASIL dari laptop (Ping OK, 71 kandidat, 2 brief asli: Jesus +2402,2% dan QEPE −26,8%; 151 call, 67,2 dtk).
 
 Perbaikan 4 Des sore (setelah live run pertama): (1) insights/news selalu dipanggil — tanpa `coin_id` untuk token unlisted (feed umum 48 jam, difilter sebutan simbol/nama), jadi tiap sitasi [n] di brief selalu ada di Sources; (2) format angka: skor 1 desimal, USD `$3.95k`/`$2.1M`, harga 4 digit signifikan, nilai mentah tetap di pack JSON; (3) cross-check harga selisih > 2% → confidence Low + bullet "Price check" di brief; (4) ringkasan scan menjelaskan kenapa cuma N pack yang dibangun (cap 5 brief, batas 10 percobaan, gugur di floor, safety skip, error). 48/48 unit test (`pnpm test`).
 
-Logo di Map (4 Des sore): tiap pack JSON menyimpan `logoUrl` — CoinGecko `image.small` untuk coin listed (diambil dari data yang sudah di-fetch saat scan, tanpa call baru), GeckoTerminal token-info `image_url` untuk unlisted. Tile Map: logo bulat 28px di tile besar, 18px di tile kecil, hilang di tile < 60px; kalau logo kosong/rusak, tampil lingkaran magenta berisi huruf pertama simbol (palet v6) — tidak pernah broken image. Fixture (map + 3 pack) sudah bawa logo asli CoinGecko; AIXY/xSTOCK/ORBIT pakai fallback. 54/54 unit test.
+Logo di Map (4 Des sore): tiap pack JSON menyimpan `logoUrl` — CoinGecko `image.small` untuk coin listed (diambil dari data yang sudah di-fetch saat scan, tanpa call baru), GeckoTerminal token-info `image_url` untuk unlisted. Bubble map v7 (4 Des sore, ganti treemap): bubble di-pack per pad kategori dengan packer deterministik tanpa dependensi (`apps/web/bubble.js`, d ∝ √volume 24j, tanpa overlap, skala turun otomatis kalau pad penuh); logo di dalam bubble (28–78px ikut ukuran bubble, huruf fallback kalau logo kosong/rusak — lingkaran magenta palet v6, tidak pernah broken image); bubble < 60px cuma tampil logo + caption simbol/% di bawahnya; hover = ring + tooltip (harga 4 digit signifikan, vol 24j, window, chip label); klik = buka brief Live. Fixture map sudah bawa `priceUsd` + `label` per tile (PIXEL $0.00412 New pool, BONK $0.000018 Sector rotation — sama dengan pack-nya; AIXY/xSTOCK fiktif, harganya contoh); `/api/map` live juga kirim keduanya. 70/70 unit test (16 baru buat packer + halaman).
 
 Atribusi: "Data provided by CoinGecko · On-chain data provided by GeckoTerminal". Nggak ada logo resmi di UI — cuma teks.
