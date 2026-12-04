@@ -20,6 +20,7 @@ import {
   passesLiquidityFloor,
   triggerWindow,
   renderBriefTemplate,
+  fmtPrice,
 } from "./index.js";
 
 // ------------------------------------------------------------ raw shapes
@@ -352,6 +353,10 @@ export async function buildPack(
   if (ia.is_nsfw === true) throw new SkipCandidate("is_nsfw is true");
   if (ia.coingecko_coin_id) coinId = ia.coingecko_coin_id;
 
+  // Symbol/name are needed below by the news mention filter (2g/2h).
+  const symbol = ia.symbol || ta.symbol || hint.symbol || "???";
+  const name = ia.name || ta.name || hint.name || symbol;
+
   // 2c — token pools; deepest pool wins as the top pool.
   const tp = await call<GtList<GtPool>>(`/onchain/networks/solana/tokens/${mint}/pools`);
   let topPool: GtPool | null = null;
@@ -441,45 +446,59 @@ export async function buildPack(
     }
   }
 
-  // 2g — Coin Insights (Analyst). Empty is a fact, not a gap to fill.
+  // 2g — Coin Insights (Analyst). Always called: coin-scoped when the token
+  // has a CoinGecko id, otherwise the general 48h feed filtered by a
+  // symbol/name mention — an unlisted token can still make real news.
+  // Empty is a fact, not a gap to fill. A failing call (e.g. the endpoint
+  // requires coin_id) is skipped, never fatal to the pack: the writer then
+  // cites the info call for the empty state instead of a missing index.
   const insights: EvidencePack["insights"] = [];
-  if (coinId) {
-    const from = new Date(now.getTime() - CAUSE_THRESHOLDS.newsWindowHours * 3_600_000);
-    const items = await call<{ title: string; posted_at: string }[]>("/insights", {
-      coin_id: coinId,
+  const escRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const mentionsToken = (text: string): boolean => {
+    if (symbol === "???") return false;
+    return new RegExp(`\\b(${escRe(symbol)}|${escRe(name)})\\b`, "i").test(text);
+  };
+  const from48h = new Date(now.getTime() - CAUSE_THRESHOLDS.newsWindowHours * 3_600_000);
+  try {
+    const items = await call<{ title: string; description?: string; posted_at: string }[]>("/insights", {
+      ...(coinId ? { coin_id: coinId } : {}),
       per_page: 20,
-      from: isoDate(from),
+      from: isoDate(from48h),
       to: isoDate(now),
     });
     for (const it of items) {
-      if (now.getTime() - new Date(it.posted_at).getTime() <= CAUSE_THRESHOLDS.newsWindowHours * 3_600_000) {
-        insights.push({ title: it.title, postedAtWib: isoWib(new Date(it.posted_at)) });
-      }
+      if (now.getTime() - new Date(it.posted_at).getTime() > CAUSE_THRESHOLDS.newsWindowHours * 3_600_000) continue;
+      if (!coinId && !mentionsToken(`${it.title} ${it.description ?? ""}`)) continue;
+      insights.push({ title: it.title, postedAtWib: isoWib(new Date(it.posted_at)) });
     }
     if (items.length === 0) {
       const last = recs[recs.length - 1];
       if (last) last.note = "empty in range";
     }
+  } catch {
+    // No insights source is recorded; the writer falls back to the info call.
   }
 
-  // 2h — News (Analyst). Same empty-state rule.
+  // 2h — News (Analyst). Same rule as 2g.
   const news: EvidencePack["news"] = [];
-  if (coinId) {
+  try {
     const items = await call<{ title: string; url: string; source_name: string; posted_at: string }[]>("/news", {
-      coin_id: coinId,
+      ...(coinId ? { coin_id: coinId } : {}),
       type: "news",
       per_page: 20,
       language: "en",
     });
     for (const it of items) {
-      if (now.getTime() - new Date(it.posted_at).getTime() <= CAUSE_THRESHOLDS.newsWindowHours * 3_600_000) {
-        news.push({ title: it.title, url: it.url, sourceName: it.source_name, postedAtWib: isoWib(new Date(it.posted_at)) });
-      }
+      if (now.getTime() - new Date(it.posted_at).getTime() > CAUSE_THRESHOLDS.newsWindowHours * 3_600_000) continue;
+      if (!coinId && !mentionsToken(it.title)) continue;
+      news.push({ title: it.title, url: it.url, sourceName: it.source_name, postedAtWib: isoWib(new Date(it.posted_at)) });
     }
     if (items.length === 0) {
       const last = recs[recs.length - 1];
       if (last) last.note = "empty in range";
     }
+  } catch {
+    // No news source is recorded; the writer falls back to the info call.
   }
 
   // 2i — token price cross-check (only the verified include flag).
@@ -494,9 +513,17 @@ export async function buildPack(
   const xPrice = toNum(px.data.attributes.token_prices[mint]);
   const xChg = toPct(px.data.attributes.h24_price_change_percentage?.[mint]);
   const priceUsd = toNum(ta.price_usd) ?? xPrice ?? hint.priceUsd ?? 0;
-  if (xPrice !== null && priceUsd > 0 && Math.abs(xPrice - priceUsd) / priceUsd > 0.02) {
-    const last = recs[recs.length - 1];
-    if (last) last.note = `cross-check price ${xPrice} vs token-data ${priceUsd} (diff > 2%)`;
+  // Cross-check is stored in the pack (raw values) whenever both prices
+  // exist; diff > 2% forces confidence Low and gets its own brief bullet.
+  let priceCrossCheck: EvidencePack["priceCrossCheck"];
+  if (xPrice !== null && priceUsd > 0) {
+    const diffPct = (Math.abs(xPrice - priceUsd) / priceUsd) * 100;
+    priceCrossCheck = { tokenDataPriceUsd: priceUsd, tokenPricePriceUsd: xPrice, diffPct };
+    if (diffPct > 2) {
+      const last = recs[recs.length - 1];
+      if (last)
+        last.note = `cross-check price ${fmtPrice(xPrice)} vs token-data ${fmtPrice(priceUsd)} (diff ${diffPct.toFixed(1)}% > 2%)`;
+    }
   }
   if (xChg !== undefined && changesPct.h24 === undefined) changesPct.h24 = xChg;
 
@@ -508,8 +535,6 @@ export async function buildPack(
     note: r.note,
   }));
 
-  const symbol = ia.symbol || ta.symbol || hint.symbol || "???";
-  const name = ia.name || ta.name || hint.name || symbol;
   const top10 = ia.holders?.distribution_percentage?.["top_10"];
   const pack: EvidencePack = {
     fixture: false,
@@ -549,6 +574,7 @@ export async function buildPack(
     newPools,
     insights,
     news,
+    priceCrossCheck,
     sources,
   };
   return pack;
@@ -622,6 +648,15 @@ export interface ScanResult {
   sizePassed: number;
   dedupPassed: number;
   packsBuilt: number;
+  /** Pack builds attempted (loop iterations); the rest of `due` was never tried. */
+  attempted: number;
+  notAttempted: number;
+  /** True only when the 5-brief cap stopped further briefs while candidates remained. */
+  capHit: boolean;
+  /** Why packs were not built: floor filter, safety skips, build errors. */
+  floorFail: { total: number; reserve: number; volume: number };
+  safetySkipped: number;
+  buildErrors: number;
   skipped: { symbol: string; reason: string }[];
   gainersSolana: { checked: number; solana: number };
   briefs: Brief[];
@@ -655,12 +690,19 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
 
   if (opts.manualMint) {
     const mint = opts.manualMint;
+    let attempted = 0;
+    let safetySkipped = 0;
+    const floorFail = { total: 0, reserve: 0, volume: 0 };
     try {
+      attempted = 1;
       const pack = await buildPack(client, mint, {}, { now: started });
       const file = writePack(pack, opts.packsDir);
       const floor = passesLiquidityFloor(pack);
       if (!floor.pass) {
         // Manual explain still briefs — the floor result is reported, not a block.
+        floorFail.total++;
+        if (floor.reasons.some((r) => r.startsWith("reserve"))) floorFail.reserve++;
+        if (floor.reasons.some((r) => r.startsWith("24h volume"))) floorFail.volume++;
         skipped.push({ symbol: pack.event.symbol, reason: `manual explain, floor FAIL (${floor.reasons.join("; ")}) — briefed anyway` });
       }
       packs.push(pack);
@@ -669,6 +711,7 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
       state[mint] = { lastBriefedAtIso: started.toISOString(), lastBriefedPriceUsd: pack.event.priceUsd };
     } catch (err) {
       if (err instanceof SkipCandidate) {
+        safetySkipped = 1;
         skipped.push({ symbol: mint.slice(0, 8), reason: err.reason });
       } else {
         throw err;
@@ -685,6 +728,12 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
       sizePassed: 1,
       dedupPassed: 1,
       packsBuilt: packs.length,
+      attempted,
+      notAttempted: 0,
+      capHit: false,
+      floorFail,
+      safetySkipped,
+      buildErrors: 0,
       skipped,
       gainersSolana: { checked: 0, solana: 0 },
       briefs,
@@ -724,12 +773,24 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
     return 0;
   });
 
+  let attempted = 0;
+  let capHit = false;
+  const floorFail = { total: 0, reserve: 0, volume: 0 };
+  let safetySkipped = 0;
+  let buildErrors = 0;
   for (const c of due.slice(0, 10)) {
-    if (packs.length >= MAX_BRIEFS_PER_POLL) break;
+    if (packs.length >= MAX_BRIEFS_PER_POLL) {
+      capHit = true;
+      break;
+    }
+    attempted++;
     try {
       const pack = await buildPack(client, c.mint, c, { newPoolsRaw, now: started });
       const floor = passesLiquidityFloor(pack);
       if (!floor.pass) {
+        floorFail.total++;
+        if (floor.reasons.some((r) => r.startsWith("reserve"))) floorFail.reserve++;
+        if (floor.reasons.some((r) => r.startsWith("24h volume"))) floorFail.volume++;
         skipped.push({ symbol: c.symbol, reason: `floor FAIL (${floor.reasons.join("; ")})` });
         continue;
       }
@@ -740,8 +801,10 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
       state[c.mint] = { lastBriefedAtIso: started.toISOString(), lastBriefedPriceUsd: pack.event.priceUsd };
     } catch (err) {
       if (err instanceof SkipCandidate) {
+        if (/honeypot|nsfw/i.test(err.reason)) safetySkipped++;
         skipped.push({ symbol: c.symbol, reason: err.reason });
       } else if (err instanceof Error) {
+        buildErrors++;
         skipped.push({ symbol: c.symbol, reason: `pack build failed: ${err.message}` });
       } else {
         throw err;
@@ -760,6 +823,12 @@ export async function runLiveScan(client: CgClientLike, opts: RunLiveScanOpts): 
     sizePassed: sized.length,
     dedupPassed: due.length,
     packsBuilt: packs.length,
+    attempted,
+    notAttempted: due.length - attempted,
+    capHit,
+    floorFail,
+    safetySkipped,
+    buildErrors,
     skipped,
     gainersSolana,
     briefs,

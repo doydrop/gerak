@@ -79,6 +79,13 @@ export interface EvidencePack {
     sourceName: string;
     postedAtWib: string;
   }[];
+  /** Token-data price vs token_price cross-check (2i). Present whenever both
+   * prices were fetched; diffPct > 2 forces confidence Low (see below). */
+  priceCrossCheck?: {
+    tokenDataPriceUsd: number;
+    tokenPricePriceUsd: number;
+    diffPct: number;
+  };
   sources: SourceRef[];
   /** Expected outputs, recorded in fixtures so a scan can self-check. */
   expected?: { label: CauseLabel; confidence: Confidence };
@@ -155,9 +162,9 @@ export function passesLiquidityFloor(pack: EvidencePack): {
   const reasons: string[] = [];
   if (pack.security.isHoneypot) reasons.push("is_honeypot is true");
   if (pack.liquidity.reserveUsd < FLOORS.reserveUsdMin)
-    reasons.push(`reserve $${pack.liquidity.reserveUsd} < $${FLOORS.reserveUsdMin}`);
+    reasons.push(`reserve ${fmtUsd(pack.liquidity.reserveUsd)} < ${fmtUsd(FLOORS.reserveUsdMin)}`);
   if (pack.liquidity.volumeUsdH24 < FLOORS.volumeUsdH24Min)
-    reasons.push(`24h volume $${pack.liquidity.volumeUsdH24} < $${FLOORS.volumeUsdH24Min}`);
+    reasons.push(`24h volume ${fmtUsd(pack.liquidity.volumeUsdH24)} < ${fmtUsd(FLOORS.volumeUsdH24Min)}`);
   return { pass: reasons.length === 0, reasons };
 }
 
@@ -225,6 +232,9 @@ export function computeCauseLabel(pack: EvidencePack): CauseLabel {
 // A new pool alone is Medium — that is why the PIXEL fixture is Medium.
 
 export function computeConfidence(pack: EvidencePack): Confidence {
+  // Price sources disagreeing by > 2% means the price itself is unreliable —
+  // the brief cannot be better than Low, whatever else supports it.
+  if (pack.priceCrossCheck && pack.priceCrossCheck.diffPct > 2) return "Low";
   if (
     hasNewsOrInsight48h(pack) &&
     (categoryMovesWithToken(pack) || hasNewPool48h(pack))
@@ -246,11 +256,21 @@ export function fmtPct(p: number): string {
   return `${p > 0 ? "+" : ""}${p.toFixed(1)}%`;
 }
 
+/** Trim trailing zeros after rounding to 2 decimals: 3.95 stays "3.95", 729 stays "729". */
+const trim2 = (x: number): string => String(parseFloat(x.toFixed(2)));
+
+/** USD amounts: $3.95k / $2.1M / $45k / $225.66. Raw values stay in the pack. */
 export function fmtUsd(n: number): string {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `$${Math.round(n / 1_000)}k`;
-  if (n >= 1) return `$${n.toFixed(2)}`;
-  return `$${n}`;
+  if (n >= 1_000_000) return `$${trim2(n / 1_000_000)}M`;
+  if (n >= 1_000) return `$${trim2(n / 1_000)}k`;
+  if (n >= 1) return `$${trim2(n)}`;
+  return `$${n.toFixed(2)}`;
+}
+
+/** Prices: 4 significant digits, trailing zeros trimmed ($0.0003783, $0.071). */
+export function fmtPrice(n: number): string {
+  if (n === 0) return "$0";
+  return `$${String(Number(n.toPrecision(4)))}`;
 }
 
 export function renderBriefTemplate(pack: EvidencePack): Brief {
@@ -279,14 +299,27 @@ export function renderBriefTemplate(pack: EvidencePack): Brief {
         )} liquidity.`
       : `No new ${e.symbol} pool in the last 48 hours.`;
 
+  // Whether the insights/news calls were coin-scoped (listed coin) or the
+  // general 48h feed filtered by a symbol mention (unlisted token) — the
+  // empty-state wording differs, and the fallback below covers no call at all.
+  const hasNewsCalls = pack.sources.some(
+    (s) => s.path.startsWith("/insights") || s.path.startsWith("/news"),
+  );
+  const newsScoped = pack.sources.some(
+    (s) =>
+      (s.path.startsWith("/insights") || s.path.startsWith("/news")) &&
+      s.path.includes("coin_id="),
+  );
   const newsLine =
     pack.insights.length + pack.news.length > 0
       ? `${pack.insights.length} Coin Insight(s) and ${pack.news.length} news item(s) for this coin in the last 48 hours.`
-      : "No Coin Insights or news for this coin in the last 48 hours.";
+      : hasNewsCalls && !newsScoped
+        ? `No Coin Insights or news mentioning ${e.symbol} in the last 48 hours.`
+        : "No Coin Insights or news for this coin in the last 48 hours.";
 
   const sec = pack.security;
   const safetyLine = [
-    `GT score ${sec.gtScore ?? "n/a"}`,
+    `GT score ${sec.gtScore === null ? "n/a" : sec.gtScore.toFixed(1)}`,
     `mint authority ${sec.mintAuthority === "live" ? "still live" : sec.mintAuthority}`,
     sec.holders?.top10Pct !== null && sec.holders?.top10Pct !== undefined
       ? `top-10 ${sec.holders.top10Pct.toFixed(1)}%`
@@ -313,6 +346,8 @@ export function renderBriefTemplate(pack: EvidencePack): Brief {
   const catsN = cite((p) => p.startsWith("/coins/categories"));
   const coinN = cite((p) => /^\/coins\/[^/?]+(\?|$)/.test(p));
 
+  const priceCheckN = cite((p) => p.startsWith("/onchain/simple/networks/solana/token_price"));
+
   const catRef = cat && cat.name ? (catsN ?? coinN ?? infoN) : infoN;
   const newsRefs = [insightsN, newsN].filter((n): n is number => n !== null);
   const newsText =
@@ -336,16 +371,26 @@ export function renderBriefTemplate(pack: EvidencePack): Brief {
 
   const bullets: string[] = [];
   if (confidence === "Low") bullets.push("Limited supporting data.");
+  // Price cross-check > 2% forces Low (see computeConfidence) — say so, with
+  // both prices and the token_price call as the source. The threshold itself
+  // is deliberately not printed as a number: the number guard only allows
+  // figures that exist in the pack.
+  const xc = pack.priceCrossCheck;
+  if (xc && xc.diffPct > 2) {
+    bullets.push(
+      `Price check — CoinGecko token data (${fmtPrice(xc.tokenDataPriceUsd)}) and token price (${fmtPrice(xc.tokenPricePriceUsd)}) disagree by ${xc.diffPct.toFixed(1)}%. Confidence set to Low.${ref(priceCheckN)}`,
+    );
+  }
   bullets.push(`Category — ${catLine}${ref(catRef)}`);
   bullets.push(`New pool — ${poolLine}${ref(poolsN)}`);
   bullets.push(`Insights / news — ${newsText} ${newsCite}`);
   bullets.push(`Safety — ${safetyLine}${thinLine}${ref(infoN)}`);
 
-  const priceLine = `${fmtUsd(e.priceUsd)} · ${e.pair} · ${e.dex}${ref(priceN)}. Official label: ${label}.`;
+  const priceLine = `${fmtPrice(e.priceUsd)} · ${e.pair} · ${e.dex}${ref(priceN)}. Official label: ${label}.`;
 
   const xDraft =
     `${e.symbol} ${chg} (${win}) on Solana. ${label}. ` +
-    `Price ${fmtUsd(e.priceUsd)}, 24h vol ${fmtUsd(pack.liquidity.volumeUsdH24)}. ` +
+    `Price ${fmtPrice(e.priceUsd)}, 24h vol ${fmtUsd(pack.liquidity.volumeUsdH24)}. ` +
     `Data provided by CoinGecko.`.slice(0, 280);
 
   return {
@@ -379,6 +424,12 @@ export function packNumbers(pack: EvidencePack): number[] {
   if (pack.categoryCg?.marketCapChange24h !== null && pack.categoryCg?.marketCapChange24h !== undefined)
     nums.push(pack.categoryCg.marketCapChange24h);
   for (const p of pack.newPools) nums.push(p.reserveUsd, p.ageHours);
+  if (pack.priceCrossCheck)
+    nums.push(
+      pack.priceCrossCheck.tokenDataPriceUsd,
+      pack.priceCrossCheck.tokenPricePriceUsd,
+      pack.priceCrossCheck.diffPct,
+    );
   return nums;
 }
 

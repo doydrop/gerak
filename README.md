@@ -156,6 +156,8 @@ pnpm dev --live             # dashboard + API sajikan brief live (bukan fixture)
 
 Tanpa `--live`, semuanya tetap dry-run fixture seperti milestone 1. Tanpa key, `--live` gagal tertutup (exit 2, pesan jelas). Signing tetap dry-run — server tidak pernah sign; memo di-sign user di wallet-nya sendiri (hari ke-6).
 
-Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Map/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API). Live run beneran belum pernah jalan — butuh key di laptop (lihat "Cara live" di atas).
+Belum: render PNG Pulse (stub), publish memo via wallet (tombol di mockup masih statis), Arena/Map/Ask interaktif (halaman tampil dari mockup, belum nyambung ke API). Live run pertama 4 Des 13:39 WIB BERHASIL dari laptop (Ping OK, 71 kandidat, 2 brief asli: Jesus +2402,2% dan QEPE −26,8%; 151 call, 67,2 dtk).
+
+Perbaikan 4 Des sore (setelah live run pertama): (1) insights/news selalu dipanggil — tanpa `coin_id` untuk token unlisted (feed umum 48 jam, difilter sebutan simbol/nama), jadi tiap sitasi [n] di brief selalu ada di Sources; (2) format angka: skor 1 desimal, USD `$3.95k`/`$2.1M`, harga 4 digit signifikan, nilai mentah tetap di pack JSON; (3) cross-check harga selisih > 2% → confidence Low + bullet "Price check" di brief; (4) ringkasan scan menjelaskan kenapa cuma N pack yang dibangun (cap 5 brief, batas 10 percobaan, gugur di floor, safety skip, error). 48/48 unit test (`pnpm test`).
 
 Atribusi: "Data provided by CoinGecko · On-chain data provided by GeckoTerminal". Nggak ada logo resmi di UI — cuma teks.

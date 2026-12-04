@@ -31,6 +31,7 @@ endpoint name only, never the key).
 |---|---|---|
 | 13 | Trending pools `duration` (`5m`/`1h`/`6h`/`24h`) + `include=base_token,quote_token,dex` | Docs page text did not render its Query Parameters section. Used per spec §6 step 1a. A bad value returns 400 and surfaces in the scan log as endpoint + status only. |
 | 14 | `GET /onchain/search/pools` query param | Docs page text did not render its Query Parameters section. Code uses `query=` (GeckoTerminal convention; endpoint searches "by pool address, token name, symbol, or contract address"). Solana filtering happens in the response. First live Ask run confirms. |
+| 18 | `GET /insights` + `GET /news` WITHOUT `coin_id` (general 48h feed, unlisted tokens) | Docs list `coin_id` as a param but do not mark it required. Since 4 Dec 2026 the pack calls both endpoints without `coin_id` for unlisted tokens and filters by a word-boundary symbol/name mention in the title. **Not yet proven live** — if the API 400s without `coin_id`, the call is skipped (pack continues, writer cites the info call instead) and the missing source is visible in the scan output. First live run after this change is the proof. |
 
 ## Deliberately NOT used in milestone 2
 

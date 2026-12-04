@@ -15,8 +15,10 @@ import {
   computeConfidence,
   renderBriefTemplate,
   formatWib,
+  fmtUsd,
   FLOORS,
   SIZE_RULES,
+  MAX_BRIEFS_PER_POLL,
   CgClient,
   runLiveScan,
 } from "@gerak/core";
@@ -56,7 +58,7 @@ async function main(): Promise<void> {
     console.log("GERAK scan — DRY-RUN · CONTOH / FIXTURE REPLAY");
     console.log("Bukan live CoinGecko call. Tidak ada transaksi, tidak ada signing.");
     console.log(`Waktu: ${formatWib(new Date())}`);
-    console.log(`Floor: reserve >= $${FLOORS.reserveUsdMin}, 24h vol >= $${FLOORS.volumeUsdH24Min}`);
+    console.log(`Floor: reserve >= ${fmtUsd(FLOORS.reserveUsdMin)}, 24h vol >= ${fmtUsd(FLOORS.volumeUsdH24Min)}`);
     console.log(`Size: 1h >= ${SIZE_RULES["1h"]}% | 6h >= ${SIZE_RULES["6h"]}% | 24h >= ${SIZE_RULES["24h"]}%`);
     console.log("");
     let fired = 0;
@@ -128,6 +130,13 @@ async function main(): Promise<void> {
   }
   console.log(`Kandidat ditemukan: ${result.discovered} (top_gainers_losers: ${result.gainersSolana.checked} dicek, ${result.gainersSolana.solana} Solana)`);
   console.log(`Lolos size rule: ${result.sizePassed} · lolos dedup: ${result.dedupPassed} · pack dibangun: ${result.packsBuilt}`);
+  // Why only N packs: cap, attempt budget, or filter — never just the number.
+  console.log(
+    `Pack dibangun: ${result.packsBuilt} dari ${result.attempted} yang dicoba; ${result.notAttempted} kandidat belum dicoba (batas 10 percobaan/poll).`,
+  );
+  console.log(
+    `  Gugur di floor: ${result.floorFail.total} (reserve < ${fmtUsd(FLOORS.reserveUsdMin)}: ${result.floorFail.reserve}, volume 24h < ${fmtUsd(FLOORS.volumeUsdH24Min)}: ${result.floorFail.volume}) · safety skip (honeypot/NSFW): ${result.safetySkipped} · error build: ${result.buildErrors} · cap ${MAX_BRIEFS_PER_POLL} brief/poll: ${result.capHit ? "tercapai — kandidat sisa tidak dicoba" : "tidak tercapai"}.`,
+  );
   console.log(`Live API calls: ${result.liveCalls} · durasi: ${(result.durationMs / 1000).toFixed(1)}s`);
   for (const s of result.skipped) console.log(`  skip ${s.symbol}: ${s.reason}`);
   console.log("");

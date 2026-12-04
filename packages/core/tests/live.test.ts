@@ -5,7 +5,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
 import {
   passesLiquidityFloor,
   triggerWindow,
@@ -14,11 +16,14 @@ import {
   renderBriefTemplate,
   numberGuard,
   loadPack,
+  fmtUsd,
+  fmtPrice,
   type EvidencePack,
 } from "../src/index.js";
 import {
   buildPack,
   isDueForRebrief,
+  runLiveScan,
   SkipCandidate,
   isoWib,
   type Candidate,
@@ -366,7 +371,7 @@ const rawPool = {
   },
 };
 
-function stubClient(overrides: { honeypot?: boolean } = {}): CgClientLike {
+function stubClient(overrides: { honeypot?: boolean; noCoinId?: boolean; priceMismatch?: boolean } = {}): CgClientLike {
   const get = async <T>(path: string): Promise<T> => {
     if (path === `/onchain/networks/solana/tokens/${MINT}`) {
       return {
@@ -382,7 +387,7 @@ function stubClient(overrides: { honeypot?: boolean } = {}): CgClientLike {
             market_cap_usd: "3800000",
             total_reserve_in_usd: "84000",
             volume_usd: { h24: "860000" },
-            coingecko_coin_id: "pixel",
+            coingecko_coin_id: overrides.noCoinId ? null : "pixel",
             last_trade_timestamp: "1790730160",
           },
           relationships: { top_pools: { data: [{ id: rawPool.id }] } },
@@ -426,7 +431,7 @@ function stubClient(overrides: { honeypot?: boolean } = {}): CgClientLike {
       return {
         data: {
           attributes: {
-            token_prices: { [MINT]: "0.00412" },
+            token_prices: { [MINT]: overrides.priceMismatch ? "0.00450" : "0.00412" },
             h24_price_change_percentage: { [MINT]: "31.2" },
           },
         },
@@ -567,5 +572,241 @@ describe("writer citations", () => {
     assert.ok(text.includes("[4][5]"), "insights/news keeps [4][5] on fixtures");
     assert.ok(text.includes("[6]"), "safety keeps [6] on fixtures");
     assert.equal(numberGuard(text, pack).ok, true);
+  });
+});
+
+// ------------------------------------------------------- number formatting
+
+describe("number formatting", () => {
+  it("fmtUsd: $3.95k / $2.1M / $729k / $45k / $225.66", () => {
+    assert.equal(fmtUsd(3950.2388873152), "$3.95k");
+    assert.equal(fmtUsd(2_100_000), "$2.1M");
+    assert.equal(fmtUsd(729_000), "$729k");
+    assert.equal(fmtUsd(45_000), "$45k");
+    assert.equal(fmtUsd(225.658), "$225.66");
+    assert.equal(fmtUsd(30_000), "$30k");
+    assert.equal(fmtUsd(20_000), "$20k");
+    assert.equal(fmtUsd(500), "$500");
+  });
+
+  it("fmtPrice: 4 significant digits, trailing zeros trimmed", () => {
+    assert.equal(fmtPrice(0.0003782524042), "$0.0003783");
+    assert.equal(fmtPrice(0.001815114122), "$0.001815");
+    assert.equal(fmtPrice(0.071), "$0.071");
+    assert.equal(fmtPrice(0.00412), "$0.00412");
+    assert.equal(fmtPrice(0), "$0");
+  });
+
+  it("floor reasons are formatted, not raw floats", () => {
+    const p = basePack();
+    p.liquidity.reserveUsd = 225.658;
+    p.liquidity.volumeUsdH24 = 3950.2388873152;
+    assert.deepEqual(passesLiquidityFloor(p).reasons, [
+      "reserve $225.66 < $30k",
+      "24h volume $3.95k < $20k",
+    ]);
+  });
+
+  it("GT score prints with 1 decimal in the brief", () => {
+    const p = basePack();
+    p.security.gtScore = 68.83116883116884;
+    const b = renderBriefTemplate(p);
+    assert.match(b.bullets.join(" "), /GT score 68\.8\b/);
+    assert.ok(!b.bullets.join(" ").includes("68.83116883116884"));
+  });
+});
+
+// ------------------------------------------- brief citations (the invariant)
+// A brief must never cite an index that is not in its Sources — for fixtures,
+// for a listed live pack, and for an unlisted live pack.
+
+function assertCitationsResolve(pack: EvidencePack): void {
+  const b = renderBriefTemplate(pack);
+  const known = new Set(b.sources.map((s) => s.n));
+  const text = [b.priceLine, ...b.bullets, b.xDraft].join("\n");
+  for (const n of citedNumbers(text)) assert.ok(known.has(n), `[${n}] cited but not in Sources`);
+}
+
+describe("brief citations (invariant)", () => {
+  it("every citation resolves in all three fixtures", () => {
+    for (const f of ["pixel", "bonk", "orbit"]) assertCitationsResolve(loadPack(resolve("fixtures", `${f}.json`)));
+  });
+
+  it("every citation resolves in a listed live pack (stub)", async () => {
+    const pack = await buildPack(stubClient(), MINT, hint, { now: NOW, newPoolsRaw: [rawPool] });
+    assertCitationsResolve(pack);
+  });
+
+  it("unlisted pack still calls insights/news/info — the missing endpoints exist", async () => {
+    const pack = await buildPack(stubClient({ noCoinId: true }), MINT, hint, { now: NOW, newPoolsRaw: [rawPool] });
+    const paths = pack.sources.map((s) => s.path);
+    assert.equal(pack.sources.length, 6);
+    assert.ok(paths.some((p) => p.startsWith("/insights")), "insights call recorded");
+    assert.ok(paths.some((p) => p.startsWith("/news")), "news call recorded");
+    assert.ok(paths.some((p) => p.endsWith("/info")), "info (GT safety) call recorded");
+    assert.ok(pack.sources.every((s) => s.fetchedAtWib.length > 0), "every source has a timestamp");
+    const b = renderBriefTemplate(pack);
+    const insights = b.bullets.find((l) => l.startsWith("Insights / news")) ?? "";
+    assert.match(insights, /mentioning PIXEL/);
+    assert.ok(insights.includes("[4][5]"), "insights/news cite the real calls");
+    assertCitationsResolve(pack);
+  });
+});
+
+// ---------------------------------------------------------- price cross-check
+
+describe("price cross-check", () => {
+  it("diff > 2% forces confidence Low even with supporting flow", () => {
+    const p = basePack(); // has txnsH1 + volumeUsdH1 -> would be Medium
+    p.priceCrossCheck = { tokenDataPriceUsd: 0.01, tokenPricePriceUsd: 0.0105, diffPct: 5 };
+    assert.equal(computeConfidence(p), "Low");
+    const ok = basePack();
+    ok.priceCrossCheck = { tokenDataPriceUsd: 0.01, tokenPricePriceUsd: 0.0101, diffPct: 1 };
+    assert.equal(computeConfidence(ok), "Medium");
+  });
+
+  it("the brief says so and cites the token_price call (Jesus, live run 4 Dec)", () => {
+    const p = liveStylePack();
+    p.event.priceUsd = 0.0003782524042;
+    const diffPct = (Math.abs(0.00039154867353011224 - 0.0003782524042) / 0.0003782524042) * 100;
+    p.priceCrossCheck = { tokenDataPriceUsd: 0.0003782524042, tokenPricePriceUsd: 0.00039154867353011224, diffPct };
+    assert.equal(computeConfidence(p), "Low");
+    const b = renderBriefTemplate(p);
+    const check = b.bullets.find((l) => l.startsWith("Price check")) ?? "";
+    assert.match(check, /disagree by 3\.5%/);
+    assert.ok(check.includes("[4]"), "cites the token_price call");
+    assert.ok(check.includes("Confidence set to Low"));
+    assert.match(b.priceLine, /\$0\.0003783/);
+    assert.equal(numberGuard([b.priceLine, ...b.bullets, b.xDraft].join(" "), p).ok, true);
+  });
+
+  it("buildPack stores the cross-check when token_price disagrees", async () => {
+    const pack = await buildPack(stubClient({ priceMismatch: true }), MINT, hint, { now: NOW, newPoolsRaw: [rawPool] });
+    assert.ok(pack.priceCrossCheck);
+    assert.ok(pack.priceCrossCheck!.diffPct > 2);
+    assert.equal(computeConfidence(pack), "Low");
+    const b = renderBriefTemplate(pack);
+    assert.ok(b.bullets.some((l) => l.startsWith("Price check")));
+    assertCitationsResolve(pack);
+  });
+});
+
+// ------------------------------------------------------- runLiveScan counters
+
+interface ScanSpec { symbol: string; h1: number; reserve: number; vol24: number; price: number; }
+
+/** Canned discovery + pack data for runLiveScan: no network, no key. */
+function scanStub(specs: ScanSpec[]): CgClientLike {
+  const mintFor = (i: number) => `ScanMint${String(i).padStart(2, "0")}${"a".repeat(30)}`;
+  const byMint = new Map(specs.map((s, i) => [mintFor(i), { ...s, mint: mintFor(i) }]));
+  const poolFor = (spec: ScanSpec & { mint: string }) => ({
+    id: `solana_Pool${spec.symbol}`,
+    type: "pool",
+    attributes: {
+      address: `Pool${spec.symbol}`,
+      name: `${spec.symbol} / SOL`,
+      pool_created_at: "2026-12-01T00:00:00Z",
+      reserve_in_usd: String(spec.reserve),
+      price_change_percentage: { h1: String(spec.h1) },
+      volume_usd: { h24: String(spec.vol24) },
+      base_token_price_usd: String(spec.price),
+    },
+    relationships: {
+      base_token: { data: { id: `solana_${spec.mint}`, type: "token" } },
+      quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112", type: "token" } },
+      dex: { data: { id: "pumpswap", type: "dex" } },
+    },
+  });
+  let calls = 0;
+  const get = async <T>(path: string): Promise<T> => {
+    calls++;
+    if (path === "/onchain/networks/solana/trending_pools") {
+      const pools = [...byMint.values()].map(poolFor);
+      return {
+        data: pools,
+        included: [...byMint.values()].map((s) => ({
+          id: `solana_${s.mint}`, type: "token",
+          attributes: { address: s.mint, name: s.symbol, symbol: s.symbol, coingecko_coin_id: null },
+        })),
+      } as T;
+    }
+    if (path === "/onchain/networks/solana/new_pools") return { data: [], included: [] } as T;
+    if (path === "/coins/top_gainers_losers") return { top_gainers: [], top_losers: [] } as T;
+    const m = path.match(/^\/onchain\/networks\/solana\/tokens\/([^/]+)(\/info|\/pools)?$/);
+    if (m) {
+      const spec = byMint.get(m[1]);
+      if (!spec) throw new Error(`scanStub: unknown mint ${m[1]}`);
+      if (m[2] === "/info") {
+        return { data: { attributes: { name: spec.symbol, symbol: spec.symbol, gt_score: 70, gt_verified: false, categories: [], gt_category_ids: [], holders: { count: 1000, distribution_percentage: { top_10: "20.0" } }, mint_authority: "no", freeze_authority: "no", is_honeypot: false, is_nsfw: false, developer_holding_percentage: "1.0" } } } as T;
+      }
+      if (m[2] === "/pools") return { data: [poolFor(spec)] } as T;
+      return { data: { attributes: { address: spec.mint, name: spec.symbol, symbol: spec.symbol, price_usd: String(spec.price), total_reserve_in_usd: String(spec.reserve), volume_usd: { h24: String(spec.vol24) }, coingecko_coin_id: null }, relationships: { top_pools: { data: [{ id: `solana_Pool${spec.symbol}` }] } }, included: [poolFor(spec)] } } as T;
+    }
+    if (path === "/insights" || path === "/news") return [] as T;
+    if (path.startsWith("/onchain/simple/networks/solana/token_price/")) {
+      const mint = path.split("/").pop() ?? "";
+      const spec = byMint.get(mint);
+      if (!spec) throw new Error(`scanStub: unknown mint ${mint}`);
+      return { data: { attributes: { token_prices: { [mint]: String(spec.price) } } } } as T;
+    }
+    throw new Error(`scanStub: unexpected path ${path}`);
+  };
+  return {
+    get liveCalls() { return calls; },
+    get,
+    ping: async () => true,
+    key: async () => ({ plan: "Analyst" }),
+  };
+}
+
+describe("runLiveScan counters", () => {
+  const FILTER_SPECS: ScanSpec[] = [
+    { symbol: "FLOORA", h1: 40, reserve: 10_000, vol24: 100_000, price: 0.01 },
+    { symbol: "FLOORB", h1: 35, reserve: 10_000, vol24: 100_000, price: 0.01 },
+    { symbol: "FLOORC", h1: 30, reserve: 50_000, vol24: 5_000, price: 0.01 },
+    { symbol: "PASSA", h1: 20, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "PASSB", h1: 18, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "PASSC", h1: 16, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "PASSD", h1: 14, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "PASSE", h1: 12, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "SMALLA", h1: 5, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "SMALLB", h1: 4, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "SMALLC", h1: 3, reserve: 50_000, vol24: 100_000, price: 0.01 },
+    { symbol: "SMALLD", h1: 2, reserve: 50_000, vol24: 100_000, price: 0.01 },
+  ];
+
+  it("filter story: 12 found, 8 sized, 3 floor-fail, 5 built, 0 untried", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gerak-scan-a-"));
+    const r = await runLiveScan(scanStub(FILTER_SPECS), { packsDir: join(dir, "packs"), statePath: join(dir, "state.json"), now: NOW });
+    assert.equal(r.discovered, 12);
+    assert.equal(r.sizePassed, 8);
+    assert.equal(r.dedupPassed, 8);
+    assert.equal(r.attempted, 8);
+    assert.equal(r.notAttempted, 0);
+    assert.equal(r.capHit, false);
+    assert.equal(r.packsBuilt, 5);
+    assert.deepEqual(r.floorFail, { total: 3, reserve: 2, volume: 1 });
+    assert.equal(r.safetySkipped, 0);
+    assert.equal(r.buildErrors, 0);
+  });
+
+  it("cap story: 12 pass, 5 built, cap hit, 7 untried", async () => {
+    const specs: ScanSpec[] = Array.from({ length: 12 }, (_, i) => ({
+      symbol: `CAP${String(i).padStart(2, "0")}`,
+      h1: 30 - i * 1.5,
+      reserve: 50_000,
+      vol24: 100_000,
+      price: 0.01,
+    }));
+    const dir = mkdtempSync(join(tmpdir(), "gerak-scan-b-"));
+    const r = await runLiveScan(scanStub(specs), { packsDir: join(dir, "packs"), statePath: join(dir, "state.json"), now: NOW });
+    assert.equal(r.discovered, 12);
+    assert.equal(r.sizePassed, 12);
+    assert.equal(r.dedupPassed, 12);
+    assert.equal(r.attempted, 5);
+    assert.equal(r.notAttempted, 7);
+    assert.equal(r.capHit, true);
+    assert.equal(r.packsBuilt, 5);
+    assert.deepEqual(r.floorFail, { total: 0, reserve: 0, volume: 0 });
   });
 });
