@@ -1,5 +1,7 @@
 @font-face{font-family:"Archivo";src:url("fonts/Archivo-VariableFont_wdth,wght.ttf") format("truetype");font-weight:100 900;font-stretch:75% 125%;font-display:swap}
 @font-face{font-family:"Inter";src:url("fonts/Inter-VariableFont_opsz,wght.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Silkscreen";src:url("fonts/silkscreen-400.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Silkscreen";src:url("fonts/silkscreen-700.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
 
 :root{
   --sol-p:#ff4fd8;--sol-g:#c026d3;--cg:#5ee6a8;--st-p:#d63bd1;
@@ -119,7 +121,10 @@ body.app-page{min-width:1440px;min-height:900px}
 .tree{flex:1;display:grid;grid-template-columns:1.7fr 1fr 0.9fr;grid-template-rows:1.15fr 0.85fr;gap:8px;min-height:0}
 .grp{border-radius:14px;border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;min-height:0;background:rgba(0,0,0,.2)}
 .grp.meme{grid-row:1 / span 2}
-.grp .gl{font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--st-pt);margin-bottom:6px;display:flex;justify-content:space-between}
+.grp .gl{font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--st-pt);margin-bottom:6px;display:flex;justify-content:space-between;gap:6px}
+.grp .gl span{white-space:nowrap}
+.grp .gl span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.grp .gl .chip{flex:none}
 .tiles{flex:1;display:flex;flex-wrap:wrap;gap:6px;min-height:0}
 .tile{border-radius:10px;padding:8px 9px;display:flex;flex-direction:column;justify-content:space-between;min-width:0;overflow:hidden;text-decoration:none;color:inherit}
 .tile b{font-size:14px;font-weight:800;letter-spacing:-.02em}
@@ -273,6 +278,12 @@ body.landing{
 .step p{font-size:13.5px;line-height:1.5;color:var(--muted)}
 
 .trust-strip{margin:0 80px 64px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:rgba(28,18,34,.72)}
+.lstats{margin:0 80px 24px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:rgba(28,18,34,.72)}
+.lstat{padding:18px 24px;border-right:1px solid var(--line)}
+.lstat:last-child{border-right:0}
+.lstat lab{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);font-weight:650}
+.lstat b{display:block;font-size:26px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+.lstat span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
 .trust{padding:22px 24px;border-right:1px solid var(--line)}
 .trust:last-child{border-right:0}
 .trust h3{font-size:16px;font-weight:800;margin-bottom:6px}
@@ -281,3 +292,14 @@ body.landing{
 .dot.y{background:var(--st-y)} .dot.g{background:var(--cg)} .dot.s{background:var(--sol-g)}
 
 .land-foot{padding:0 80px;height:80px}
+
+/* Pixel headings — Silkscreen, self-hosted in fonts/ (Google Fonts, OFL;
+   see fonts/OFL.txt). No external font CDN. Applies to the GERAK logo,
+   page titles, card headings, nav pills and badges. Body text, briefs,
+   numbers and citations stay in Archivo/Inter for readability. */
+.brand,h1,h2,.hero h1,.pill,.chip,.credit,.pbrand,.ptitle{
+  font-family:"Silkscreen",Archivo,Inter,sans-serif;
+  text-transform:uppercase;letter-spacing:.04em;
+}
+/* A % change inside a page title is a number — keep it in the body font. */
+h1 .up,h1 .dn{font-family:Inter,sans-serif}

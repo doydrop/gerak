@@ -25,7 +25,7 @@
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
     </div>
-    <div class="clock" id="clock">4 Dec 2026, 18:22 WIB</div>
+    <div class="clock" id="clock">Dec 4, 2026, 18:22 WIB</div>
   </header>
   <div class="body">
     <div class="credits">
@@ -41,8 +41,8 @@
         <p style="margin-top:auto;font-size:11px;color:var(--faint);line-height:1.45;padding-top:10px;border-top:1px solid var(--line)">Answers come from the same evidence pack as Live. Default replies use a template. An optional model may rewrite the prose, but it cannot invent numbers.</p>
       </aside>
       <section class="card thread">
-        <div class="hd"><h2>Tanya GERAK</h2><span id="threadSub">template · fixture</span></div>
-        <div id="thread"></div>
+        <div class="hd"><h2>ASK GERAK</h2><span id="threadSub">template · fixture</span></div>
+        <div id="thread"><div class="hint" id="threadHint" style="font-size:13px;color:var(--muted);padding:14px 4px">Pick a question on the left or type a token symbol.</div></div>
         <div class="composer">
           <input id="askInput" type="text" placeholder="Ask why a Solana token moved…" autocomplete="off"/>
           <button class="btn go" id="askBtn" type="button" style="padding:6px 14px;margin-left:auto">Ask</button>
@@ -53,7 +53,7 @@
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div id="footMode">GERAK v7 mockup · Long Tail · AI Agents</div>
+    <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
 <script type="module">
@@ -78,17 +78,17 @@ function signedPct(n) {
 
 function fmtTimeWib(iso) {
   if (!iso) return "";
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(iso));
 }
 
 function fmtDateWib(iso) {
   if (!iso) return "";
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(iso)).replace(",", "") + " WIB";
+  }).format(new Date(iso)) + " WIB";
 }
 
 function el(tag, cls, text) {
@@ -206,6 +206,8 @@ function renderNote(text) {
 }
 
 async function ask(question) {
+  // The empty-chat hint goes away on the first question.
+  document.getElementById("threadHint")?.remove();
   const token = extractToken(question);
   if (!token) {
     renderNote("Name a Solana token, e.g. 'why did BONK drop?'");
@@ -271,16 +273,23 @@ fetch("/api/briefs")
       pills.append(home, el("span", "pill live", "LIVE"));
       if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
       clock.textContent = fmtDateWib(scanTime);
-      footMode.textContent = "GERAK v0.1.0 · Long Tail · AI Agents";
+      footMode.textContent = "GERAK · Long Tail · AI Agents";
       suggestSub.textContent = "live scan";
       threadSub.textContent = "template · live";
       const syms = (data.briefs ?? []).slice(0, 3).map((b) => b.symbol);
-      setSuggestions(syms.length > 0 ? syms : ["BONK", "PIXEL", "ORBIT"]);
+      // Live with no briefs yet: suggest nothing. Falling back to the
+      // fixture symbols here would answer live questions with fixture data.
+      setSuggestions(syms);
+      // Live with no scan yet: the empty state, not a blank panel.
+      if ((data.briefs ?? []).length === 0) {
+        const hint = document.getElementById("threadHint");
+        if (hint) hint.textContent = scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.";
+      }
     } else {
       setSuggestions(["BONK", "PIXEL", "ORBIT"]);
     }
   })
-  .catch(() => setSuggestions(["BONK", "PIXEL", "ORBIT"]));
+  .catch(() => setSuggestions([]));
 </script>
 </body>
 </html>

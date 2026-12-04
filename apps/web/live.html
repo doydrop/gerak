@@ -25,7 +25,7 @@
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
     </div>
-    <div class="clock" id="clock">4 Dec 2026, 18:22 WIB</div>
+    <div class="clock" id="clock">Dec 4, 2026, 18:22 WIB</div>
   </header>
   <div class="body">
     <div class="credits">
@@ -44,7 +44,7 @@
       <section class="card brief" id="brief"></section>
 
       <aside class="card ask">
-        <div class="hd"><h2>Tanya GERAK</h2><span><a href="ask.html" style="color:var(--st-pt);text-decoration:none">Open Ask →</a></span></div>
+        <div class="hd"><h2>ASK GERAK</h2><span><a href="ask.html" style="color:var(--st-pt);text-decoration:none">Open Ask →</a></span></div>
         <p class="fact">Ask why a Solana token moved — answered from the same evidence packs as Live, with citations. No numbers are invented.</p>
         <div class="acts" style="margin-top:auto">
           <a class="btn go" href="ask.html">Open Ask</a>
@@ -55,7 +55,7 @@
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div id="footMode">GERAK v7 mockup · Long Tail · AI Agents</div>
+    <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
 <script type="module">
@@ -74,17 +74,17 @@ function signedPct(n) {
 
 function fmtTimeWib(iso) {
   if (!iso) return "";
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(iso));
 }
 
 function fmtDateWib(iso) {
   if (!iso) return "";
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(iso)).replace(",", "") + " WIB";
+  }).format(new Date(iso)) + " WIB";
 }
 
 function confChip(conf) {
@@ -251,11 +251,15 @@ fetch("/api/briefs")
       pills.append(el("span", "pill live", "LIVE"));
       if (data.scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(data.scanTime)} WIB`));
       clock.textContent = fmtDateWib(data.scanTime);
-      footMode.textContent = "GERAK v0.1.0 · Long Tail · AI Agents";
+      footMode.textContent = "GERAK · Long Tail · AI Agents";
     }
     if (briefs.length === 0) {
-      feedList.append(el("div", "map-err", "No briefs yet."));
-      briefEl.append(el("div", "map-err", "No briefs yet — the next scan will fill this feed."));
+      // Live with no packs yet: the empty state, never fixtures.
+      const empty = live
+        ? (data.scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.")
+        : "No briefs yet.";
+      feedList.append(el("div", "map-err", empty));
+      briefEl.append(el("div", "map-err", empty));
       return;
     }
     renderFeed(briefs, live, data.scanTime);

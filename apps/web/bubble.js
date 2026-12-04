@@ -1,8 +1,8 @@
 // GERAK bubble map — layout + style helpers (no dependencies).
 // Shared by apps/web/map.html (ES module) and the node tests.
-// The v7 mockup (mockup-v7-bubble.html) is the visual reference: pad rects,
+// The v7 design (mockup-v7-bubble.html) is the visual reference: pad rects,
 // the diameter scale, the fill-alpha scale and the logo ratios below are all
-// measured from it. Positions are NOT copied from the mockup — packCircles
+// measured from it. Positions are NOT copied from the design — packCircles
 // computes them from the data, so live runs lay out the same way.
 
 export const TINY_MAX_D = 60; // bubbles smaller than this: logo only, symbol + % as a caption below
@@ -11,8 +11,10 @@ export const DIAMETER_K = 0.179; // bubble diameter px = K * sqrt(24h volume USD
 export const BUBBLE_GAP_PX = 10; // minimum edge-to-edge gap between bubbles
 export const TIP_W = 168; // tooltip width (matches the .tip CSS)
 export const TIP_H = 96; // tooltip height (approx. — name + price + vol line)
+export const ONCHAIN_GROUP = "Onchain, unlisted"; // the pad for tokens with no CoinGecko id
+export const MAX_PAD_BUBBLES = 8; // max bubbles a pad shows; the rest are a "+N more" chip (Onchain) or dropped (other pads)
 
-/** Pad rects in stage coordinates, from the v7 mockup. */
+/** Pad rects in stage coordinates, from the v7 design. */
 export const PAD_RECTS = {
   "Solana Meme": { x: 48, y: 12, w: 470, h: 540 },
   AI: { x: 536, y: 12, w: 250, h: 308 },
@@ -21,7 +23,7 @@ export const PAD_RECTS = {
   "Onchain, unlisted": { x: 804, y: 454, w: 290, h: 186 },
 };
 
-/** Stage size that fits all five pads (mockup: right edge 1094, bottom 640). */
+/** Stage size that fits all five pads (v7 design: right edge 1094, bottom 640). */
 export const STAGE_W = 1106;
 export const STAGE_H = 652;
 
@@ -51,7 +53,7 @@ export function captionHalfWidth(symbol) {
   return Math.max(25, String(symbol ?? "").length * 3.5 + 8);
 }
 
-/** Fill alpha from |% change| — mockup: 0.6% -> 0.16, 16.2% -> 0.37, 22% -> 0.43. */
+/** Fill alpha from |% change| — v7 design: 0.6% -> 0.16, 16.2% -> 0.37, 22% -> 0.43. */
 export function fillAlpha(changePct) {
   return Math.min(0.45, Math.max(0.15, 0.15 + 0.013 * Math.abs(changePct)));
 }
@@ -64,12 +66,12 @@ export function bubbleColors(changePct) {
   return { fill: `rgba(${rgb},${fill.toFixed(2)})`, border: `rgba(${rgb},${border.toFixed(2)})`, up: changePct >= 0 };
 }
 
-/** Logo diameter inside a bubble of diameter d (mockup ratios). */
+/** Logo diameter inside a bubble of diameter d (v7 design ratios). */
 export function logoSizeFor(d) {
   return d < TINY_MAX_D ? Math.round(d * 0.6) : Math.round(0.31 * d + 6);
 }
 
-/** Symbol / % font sizes inside a bubble of diameter d (mockup ratios). */
+/** Symbol / % font sizes inside a bubble of diameter d (v7 design ratios). */
 export function metaFontFor(d) {
   return {
     symbol: Math.min(18, Math.max(9, Math.round(d * 0.09))),
@@ -121,6 +123,57 @@ export function edgeGap(a, b) {
 }
 
 /**
+ * Caption rectangle of a placed item, in stage coordinates. A tiny bubble's
+ * caption sits below the bubble: 5px gap, then CAPTION_PX of text (the
+ * symbol on one line, the % on the next — see labelRect). A bubble with no
+ * caption (extraBottom 0) has no rectangle.
+ */
+function captionRectOf(c) {
+  const eb = c.extraBottom ?? 0;
+  if (eb <= 0) return null;
+  const half = c.extraSide ?? 0;
+  return {
+    xmin: c.x - half,
+    xmax: c.x + half,
+    ymin: c.y + c.r + 5,
+    ymax: c.y + c.r + 5 + eb,
+  };
+}
+
+function pointToRectGap(px, py, r) {
+  const dx = Math.max(r.xmin - px, 0, px - r.xmax);
+  const dy = Math.max(r.ymin - py, 0, py - r.ymax);
+  return Math.hypot(dx, dy);
+}
+
+function rectRectGap(a, b) {
+  const gx = Math.max(b.xmin - a.xmax, a.xmin - b.xmax);
+  const gy = Math.max(b.ymin - a.ymax, a.ymin - b.ymax);
+  if (gx <= 0 && gy <= 0) {
+    // Overlap: negative penetration depth (the smaller overlap axis).
+    return -Math.min(a.xmax - b.xmin, b.xmax - a.xmin, a.ymax - b.ymin, b.ymax - a.ymin);
+  }
+  return Math.hypot(Math.max(gx, 0), Math.max(gy, 0));
+}
+
+/**
+ * Minimum gap between two footprints, where a footprint is the bubble's
+ * disk plus its caption rectangle (tiny bubbles only). Negative = the
+ * captions overlap each other or a caption overlaps the other bubble.
+ * The plain disk-disk gap is one of the terms, so this never returns more
+ * than edgeGap(a, b).
+ */
+export function footprintGap(a, b) {
+  let g = edgeGap(a, b);
+  const ra = captionRectOf(a);
+  const rb = captionRectOf(b);
+  if (ra) g = Math.min(g, pointToRectGap(b.x, b.y, ra) - b.r);
+  if (rb) g = Math.min(g, pointToRectGap(a.x, a.y, rb) - a.r);
+  if (ra && rb) g = Math.min(g, rectRectGap(ra, rb));
+  return g;
+}
+
+/**
  * Push overlapping / too-close circles apart until every pair has at least
  * `gap` px between edges. `placed` is mutated in place (each {x, y, r,
  * extraBottom?}). Up to 50 passes; each pass pushes every violating pair
@@ -145,8 +198,10 @@ export function resolveCollisions(placed, rect, gap = BUBBLE_GAP_PX) {
         const a = placed[i];
         const b = placed[j];
         const d = dist(a.x, a.y, b.x, b.y);
-        const need = a.r + b.r + gap;
-        if (d >= need - 1e-9) continue;
+        // The gap is between footprints (disk + caption), not just disks:
+        // a caption below one bubble must clear the bubble underneath it.
+        const g = footprintGap(a, b);
+        if (g >= gap - 1e-9) continue;
         clean = false;
         let ux = (b.x - a.x) / (d || 1);
         let uy = (b.y - a.y) / (d || 1);
@@ -154,7 +209,7 @@ export function resolveCollisions(placed, rect, gap = BUBBLE_GAP_PX) {
           ux = 1;
           uy = 0;
         }
-        const push = (need - d) / 2;
+        const push = (gap - g) / 2;
         a.x -= ux * push;
         a.y -= uy * push;
         b.x += ux * push;
@@ -195,7 +250,10 @@ export function packCircles(items, rect) {
     if (y - r < rect.y || y + r + (extraBottom ?? 0) > rect.y + rect.h) return false;
     for (const [j, c] of placed) {
       if (j === ignore) continue;
-      if (dist(x, y, c.x, c.y) < eff(r) + eff(c.r) - 1e-9) return false;
+      // The footprint (disk + caption) must clear the placed footprint by
+      // the gap — a caption below this bubble must not land on the bubble
+      // underneath it.
+      if (footprintGap({ x, y, r, extraBottom, extraSide }, c) < BUBBLE_GAP_PX - 1e-9) return false;
     }
     return true;
   }
@@ -322,7 +380,10 @@ export function packCircles(items, rect) {
  * volume renders at the minimum diameter (diameterFor never returns NaN).
  */
 export function packBubbles(tiles, pad) {
-  const rect = { x: pad.x + 8, y: pad.y + 28, w: pad.w - 16, h: pad.h - 36 };
+  // The inner rect is inset 12px from the pad on the sides and bottom
+  // (28px on top for the header): every bubble — including the largest —
+  // keeps 12px clear of the pad edge, so nothing is ever clipped by it.
+  const rect = { x: pad.x + 12, y: pad.y + 28, w: pad.w - 24, h: pad.h - 40 };
   for (let scale = 1; scale >= 0.4; scale -= 0.1) {
     const items = tiles.map((t) => {
       // Cap the base diameter to the pad, then scale: a huge bubble shrinks
@@ -392,6 +453,49 @@ export function packBubbles(tiles, pad) {
   return null;
 }
 
+/**
+ * Pack every group against its pad and drop the ones that cannot pack.
+ * The page never draws an empty pad: it renders only the groups this
+ * returns, and in live mode it reflows the layout without the dropped
+ * groups so the rest fill the stage. (The packer caps diameters and never
+ * returns NaN, so a drop should not happen — this is the safety net.)
+ */
+/**
+ * Cap a group's tiles. Only the Onchain pad is capped: it shows the top
+ * MAX_PAD_BUBBLES tiles by 24h volume and counts the rest (shown as a "+N more"
+ * chip in the pad header, never as bubbles). Other groups pass through
+ * unchanged. Returns { tiles, more }.
+ */
+export function capGroupTiles(name, tiles, cap = MAX_PAD_BUBBLES) {
+  const list = tiles ?? [];
+  if (name !== ONCHAIN_GROUP || list.length <= cap) return { tiles: list, more: 0 };
+  const sorted = [...list].sort((a, b) => (b.volumeUsdH24 ?? 0) - (a.volumeUsdH24 ?? 0));
+  return { tiles: sorted.slice(0, cap), more: list.length - cap };
+}
+
+export function visibleGroups(groups, pads) {
+  return groups
+    .map((g, gi) => {
+      let { tiles, more } = capGroupTiles(g.name, g.tiles ?? []);
+      let placed = packBubbles(tiles, pads[gi]);
+      // A crowded category pad that cannot fit all its bubbles with
+      // readable captions renders its top MAX_PAD_BUBBLES instead of
+      // dropping the whole pad (the rest become the "+N more" chip).
+      if (!placed && tiles.length > MAX_PAD_BUBBLES) {
+        const top = [...tiles]
+          .sort((a, b) => (b.volumeUsdH24 ?? 0) - (a.volumeUsdH24 ?? 0))
+          .slice(0, MAX_PAD_BUBBLES);
+        placed = packBubbles(top, pads[gi]);
+        if (placed) {
+          more += tiles.length - MAX_PAD_BUBBLES;
+          tiles = top;
+        }
+      }
+      return { group: g, pad: pads[gi], placed, tiles, more };
+    })
+    .filter((s) => s.placed);
+}
+
 // ------------------------------------------------------ tooltip placement
 
 /** Logo rect of a placed bubble (logoSizeFor(d) circle, centered). */
@@ -425,24 +529,33 @@ function overlapArea(a, b) {
 
 /**
  * Place a tooltip for one bubble so it never covers another bubble's logo
- * or label. Candidates: right, left, top, bottom (that tie-break order),
- * each with small slides to dodge a neighbour. Score is computed on the
- * candidate's NATURAL rect (before clamping): the overlap area with other
- * bubbles' logo/label rects dominates — a tooltip that covers a
- * neighbour's logo is always worse than one that needs clamping back
- * inside the stage, so the overlap term outweighs the 1000 penalty for a
- * natural position outside the stage. (The plain "1000 + area" sum would
- * pick a 694px² overlap over a clean clamped spot, which reintroduces the
- * covered-logo bug this fixes.) Among equal scores the first candidate in
- * iteration order wins (right, left, top, bottom, then smallest slide).
- * The winning position is then clamped inside the stage as a final safety
- * net. Returns { side, x, y } (top-left, stage coords).
+ * or label — or the hovered bubble's own logo/label. Candidates: right,
+ * left, top, bottom (that tie-break order), each with small slides to dodge
+ * a neighbour. Every candidate is scored on its CLAMPED rect (the tooltip
+ * renders clamped inside the stage): the overlap area with all blockers
+ * dominates — a tooltip that covers a logo is always worse than one that
+ * needs clamping back inside the stage, so the overlap term outweighs the
+ * 1000 penalty for a natural position outside the stage. (Scoring the
+ * natural rect hid the real bug: a "left" tooltip whose natural x is
+ * off-stage gets clamped back over the hovered token's own logo.) Among
+ * equal scores the first candidate in iteration order wins (right, left,
+ * top, bottom, then smallest slide). Returns { side, x, y } (top-left,
+ * stage coords, already clamped inside the stage).
  */
 export function placeTooltip(bubble, others, stage) {
   const d = bubble.d;
-  const blockers = others.flatMap((o) => [logoRect(o), labelRect(o)]);
-  const slides = [0, -TIP_W / 4, TIP_W / 4];
-  const vSlides = [0, -TIP_H / 4, TIP_H / 4];
+  // Blockers are every other bubble's logo/label — plus the hovered
+  // bubble's own logo/label. A tooltip must not cover the token it
+  // belongs to either: a "bottom" tooltip for a tiny bubble would sit on
+  // its own caption, and a clamped tooltip near the stage edge could be
+  // pushed back over its own logo.
+  const blockers = [logoRect(bubble), labelRect(bubble), ...others.flatMap((o) => [logoRect(o), labelRect(o)])];
+  // Slides dodge a neighbour: quarter and half the tooltip size, small
+  // first. The half-size slide matters — PIXEL's only clean spot is a
+  // "top" tooltip slid half a width left (the quarter slides still clip
+  // MEW's logo, and the "left" spot clamps back over PIXEL's own logo).
+  const slides = [0, -TIP_W / 4, TIP_W / 4, -TIP_W / 2, TIP_W / 2];
+  const vSlides = [0, -TIP_H / 4, TIP_H / 4, -TIP_H / 2, TIP_H / 2];
   const candidates = [];
   for (const s of vSlides) {
     candidates.push({ side: "right", x: bubble.x + d / 2 + 14, y: bubble.y - TIP_H / 2 + s });
@@ -459,20 +572,25 @@ export function placeTooltip(bubble, others, stage) {
   let best = null;
   let bestScore = Infinity;
   for (const cand of candidates) {
-    const rect = { x: cand.x, y: cand.y, w: TIP_W, h: TIP_H };
-    const outside = rect.x < 0 || rect.y < 0 || rect.x + TIP_W > stage.w || rect.y + TIP_H > stage.h;
+    // Score the CLAMPED rect, not the natural one: the tooltip renders
+    // clamped inside the stage, and scoring the natural rect hid the real
+    // bug — a "left" tooltip whose natural x is off-stage gets clamped
+    // back over the hovered token's own logo (PIXEL: 592px² of its logo
+    // plus 970px² of its label). The clamped position is what the user sees.
+    const cx = Math.max(0, Math.min(stage.w - TIP_W, cand.x));
+    const cy = Math.max(0, Math.min(stage.h - TIP_H, cand.y));
+    const rect = { x: cx, y: cy, w: TIP_W, h: TIP_H };
+    const outside = cand.x < 0 || cand.y < 0 || cand.x + TIP_W > stage.w || cand.y + TIP_H > stage.h;
     let overlap = 0;
     for (const bl of blockers) overlap += overlapArea(rect, bl);
     // Overlap dominates: a clean clamped spot beats any covered logo.
     const score = overlap * 1e6 + (outside ? 1000 : 0);
     if (score < bestScore - 1e-9) {
       bestScore = score;
-      best = { side: cand.side, x: cand.x, y: cand.y };
+      best = { side: cand.side, x: cx, y: cy };
     }
   }
-  // Final safety: the winner must render inside the stage.
-  best.x = Math.max(0, Math.min(stage.w - TIP_W, best.x));
-  best.y = Math.max(0, Math.min(stage.h - TIP_H, best.y));
+  // best is already clamped inside the stage.
   return best;
 }
 

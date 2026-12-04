@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   packCircles,
   packBubbles,
+  visibleGroups,
   diameterFor,
   captionHalfWidth,
   fillAlpha,
@@ -25,11 +26,15 @@ import {
   TIP_W,
   TIP_H,
   edgeGap,
+  footprintGap,
   resolveCollisions,
   logoRect,
   labelRect,
   placeTooltip,
   layoutPads,
+  capGroupTiles,
+  ONCHAIN_GROUP,
+  MAX_PAD_BUBBLES,
   type PlacedCircle,
   type PadRect,
   type PlacedBubble,
@@ -219,7 +224,7 @@ describe("bubble map fixture + page", () => {
     assert.ok(html.includes("live.html"), "bubbles link to the Live brief");
     assert.ok(!html.includes('class="card treemap"'), "treemap card is gone");
     assert.ok(!html.includes('class="tree"'), "treemap grid is gone");
-    assert.ok(html.includes("GERAK v7 mockup"), "footer says v7");
+    assert.ok(html.includes("GERAK · Long Tail · AI Agents"), "footer has the new text");
     assert.ok(html.includes("Bubble <strong>size</strong>"), "legend talks about bubbles");
   });
 });
@@ -320,16 +325,18 @@ describe("tooltip placement (A2)", () => {
     }
   });
 
-  it("PIXEL takes the best free side — left, not right (BONK blocks the right)", () => {
+  it("PIXEL takes the best free side — top, not right (BONK blocks the right)", () => {
     // BONK (d≈240) sits immediately right of PIXEL, so a right tooltip
-    // would cover BONK's logo — the exact bug A2 fixes. The left spot is
-    // clean (it only needs clamping back inside the stage), so it beats
-    // the top spot, which still overlaps MEW's logo by ~700px².
+    // would cover BONK's logo — the exact bug A2 fixes. The "left" spot
+    // looks free on its natural rect, but its natural x is off-stage and
+    // clamping it back covers PIXEL's own logo (592px²) and label
+    // (970px²) — the A5 bug. So the scorer picks "top", slid half a
+    // tooltip width left, which is clean of every logo and label.
     const all = packedFixture();
     const pixel = all.find((x) => x.symbol === "PIXEL")!;
     const others = all.filter((x) => x !== pixel).map((x) => x.pos);
     const tip = placeTooltip(pixel.pos, others, { w: STAGE_W, h: STAGE_H });
-    assert.equal(tip.side, "left");
+    assert.equal(tip.side, "top");
   });
 
   it("a right-edge bubble (JUP in DeFi) does not get side 'right'", () => {
@@ -421,15 +428,21 @@ describe("live map layout fixes (15:03 WIB screenshot)", () => {
     assert.ok(out[0].tiny);
   });
 
-  it("packBubbles: a dense group (20 / 50 tiles) still packs in a live pad", () => {
+  it("packBubbles: a dense group (20 / 50 tiles) still renders its top 8", () => {
+    // With captions counted as footprints, 20 tiny bubbles cannot fit a
+    // 261px pad — visibleGroups renders the top 8 by 24h volume instead
+    // of dropping the whole pad (the rest become the "+N more" chip).
     for (const n of [20, 50]) {
       const tiles = Array.from({ length: n }, (_, i) => ({
         symbol: `T${i + 1}`,
         volumeUsdH24: 25_000 + (i % 10) * 12_000,
       }));
-      const out = packBubbles(tiles, livePad);
-      assert.ok(out, `${n} tiles must pack`);
-      assert.equal(out.length, n);
+      const shown = visibleGroups([{ name: "Solana Meme", tiles }], [livePad]);
+      assert.equal(shown.length, 1, `${n} tiles must still render a pad`);
+      assert.equal(shown[0].placed.length, 8, `${n} tiles render the top 8`);
+      assert.equal(shown[0].more, n - 8, `${n} tiles count the rest`);
+      assert.equal(shown[0].tiles.length, 8);
+      noOverlaps(shown[0].placed.map((b) => ({ x: b.x, y: b.y, r: b.d / 2 })));
     }
   });
 
@@ -474,5 +487,129 @@ describe("live map layout fixes (15:03 WIB screenshot)", () => {
     }
     assert.equal(fmtUsd(2_100_000), "$2.1M");
     assert.equal(fmtPrice(0.0003782524042), "$0.0003783");
+  });
+});
+
+describe("final polish (12px padding, hovered tooltip, no empty pads)", () => {
+  const livePad = { x: 12, y: 332, w: 261.5, h: 308 }; // one cell of the 4x2 live grid
+
+  it("largest bubble fits with 12px padding — ALCH no longer crowds SINGULARITY and TAI", () => {
+    const tiles = [
+      { symbol: "ALCH", volumeUsdH24: 1_250_000 },
+      { symbol: "SINGULARITY", volumeUsdH24: 45_000 },
+      { symbol: "TAI", volumeUsdH24: 30_000 },
+    ];
+    const out = packBubbles(tiles, livePad);
+    assert.ok(out, "must pack");
+    for (const b of out) {
+      const r = b.d / 2;
+      assert.ok(b.x - r >= livePad.x + 12 - 1e-6, `left edge < 12px (d=${b.d})`);
+      assert.ok(b.x + r <= livePad.x + livePad.w - 12 + 1e-6, `right edge < 12px (d=${b.d})`);
+      assert.ok(b.y - r >= livePad.y + 28 - 1e-6, `top edge inside the header (d=${b.d})`);
+      assert.ok(b.y + r <= livePad.y + livePad.h - 12 + 1e-6, `bottom edge < 12px (d=${b.d})`);
+    }
+    const biggest = Math.max(...out.map((b) => b.d));
+    assert.ok(biggest <= livePad.w - 24 + 1e-6, `largest bubble d=${biggest} exceeds pad width - 24`);
+    noOverlaps(out.map((b) => ({ x: b.x, y: b.y, r: b.d / 2 })));
+  });
+
+  it("a tooltip never covers the hovered token's own logo or label", () => {
+    const map = JSON.parse(readFileSync(resolve("fixtures", "map.json"), "utf-8")) as {
+      groups: { name: string; tiles: { symbol: string; volumeUsdH24: number }[] }[];
+    };
+    const all: { symbol: string; pos: PlacedBubble }[] = [];
+    for (const g of map.groups) {
+      const placed = packBubbles(g.tiles, PAD_RECTS[g.name]);
+      assert.ok(placed, `${g.name} must fit`);
+      g.tiles.forEach((t, i) => all.push({ symbol: t.symbol, pos: placed[i] }));
+    }
+    const overlaps = (
+      a: { x: number; y: number; w: number; h: number },
+      b: { x: number; y: number; w: number; h: number },
+    ) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (const item of all) {
+      const others = all.filter((x) => x !== item).map((x) => x.pos);
+      const tip = placeTooltip(item.pos, others, { w: STAGE_W, h: STAGE_H });
+      const rect = { x: tip.x, y: tip.y, w: TIP_W, h: TIP_H };
+      for (const own of [logoRect(item.pos), labelRect(item.pos)]) {
+        assert.ok(!overlaps(rect, own), `${item.symbol} tooltip covers its own logo/label`);
+      }
+    }
+  });
+
+  it("visibleGroups drops a group that cannot pack — no empty pad is ever drawn", () => {
+    const huge = Array.from({ length: 20 }, (_, i) => ({ symbol: `H${i}`, volumeUsdH24: 20_000_000 }));
+    const groups = [
+      { name: "Dense", tiles: huge },
+      { name: "OK", tiles: [{ symbol: "A", volumeUsdH24: 100_000 }, { symbol: "B", volumeUsdH24: 80_000 }] },
+    ];
+    const pads = layoutPads(groups.map((g) => g.name), STAGE_W, STAGE_H);
+    const shown = visibleGroups(groups, pads);
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].group.name, "OK");
+    assert.equal(shown[0].placed.length, 2);
+    // The kept groups still fill the stage when the layout is recomputed.
+    const fresh = layoutPads(shown.map((s) => s.group.name), STAGE_W, STAGE_H);
+    assert.equal(fresh.length, 1);
+    assert.ok(fresh[0].x <= 12 && fresh[0].y <= 12);
+    assert.ok(fresh[0].x + fresh[0].w >= STAGE_W - 12 && fresh[0].y + fresh[0].h >= STAGE_H - 12);
+  });
+});
+
+describe("Onchain cap (top 8 by 24h volume + '+N more')", () => {
+  const livePad = { x: 12, y: 332, w: 261.5, h: 308 }; // one cell of the 4x2 live grid
+  const tiles12 = Array.from({ length: 12 }, (_, i) => ({
+    symbol: `T${String(i + 1).padStart(2, "0")}`,
+    volumeUsdH24: (12 - i) * 10_000, // T01 $120k down to T12 $10k
+  }));
+
+  it("keeps the top 8 by 24h volume and counts the rest", () => {
+    assert.equal(MAX_PAD_BUBBLES, 8);
+    const { tiles, more } = capGroupTiles(ONCHAIN_GROUP, tiles12);
+    assert.equal(tiles.length, 8);
+    assert.equal(more, 4);
+    assert.deepEqual(
+      tiles.map((t) => t.symbol),
+      ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"],
+    );
+  });
+
+  it("leaves other groups and small groups unchanged", () => {
+    const other = capGroupTiles("Solana Meme", tiles12);
+    assert.equal(other.tiles.length, 12);
+    assert.equal(other.more, 0);
+    const small = capGroupTiles(ONCHAIN_GROUP, tiles12.slice(0, 8));
+    assert.equal(small.tiles.length, 8);
+    assert.equal(small.more, 0);
+  });
+
+  it("the capped pad packs with no overlap and no label outside the pad", () => {
+    const shown = visibleGroups([{ name: ONCHAIN_GROUP, tiles: tiles12 }], [livePad]);
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0].tiles.length, 8);
+    assert.equal(shown[0].more, 4);
+    assert.equal(shown[0].placed.length, 8);
+    noOverlaps(shown[0].placed.map((b) => ({ x: b.x, y: b.y, r: b.d / 2 })));
+    for (const b of shown[0].placed) {
+      const lab = labelRect(b);
+      assert.ok(lab.x >= livePad.x - 1e-6 && lab.x + lab.w <= livePad.x + livePad.w + 1e-6, "label escapes horizontally");
+      assert.ok(lab.y + lab.h <= livePad.y + livePad.h + 1e-6, "label escapes below the pad");
+    }
+    // Labels never overlap: every pair of footprints (disk + caption) keeps
+    // the 10px gap — a caption below one bubble must clear the bubble
+    // underneath it (this caught T07's caption landing on T01).
+    const footprints = shown[0].placed.map((b) => ({
+      x: b.x,
+      y: b.y,
+      r: b.d / 2,
+      extraBottom: b.tiny ? CAPTION_PX : 0,
+      extraSide: b.tiny ? (b.capHalf ?? 0) : 0,
+    }));
+    for (let i = 0; i < footprints.length; i++) {
+      for (let j = i + 1; j < footprints.length; j++) {
+        const g = footprintGap(footprints[i], footprints[j]);
+        assert.ok(g >= BUBBLE_GAP_PX - 1e-6, `footprints ${i} and ${j} too close (gap=${g.toFixed(1)})`);
+      }
+    }
   });
 });

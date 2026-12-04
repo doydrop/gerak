@@ -6,6 +6,14 @@ export const DIAMETER_K: number;
 export const BUBBLE_GAP_PX: number;
 export const TIP_W: number;
 export const TIP_H: number;
+export const ONCHAIN_GROUP: string;
+export const MAX_PAD_BUBBLES: number;
+
+export function capGroupTiles(
+  name: string,
+  tiles: BubbleTile[],
+  cap?: number,
+): { tiles: BubbleTile[]; more: number };
 
 export interface PadRect {
   x: number;
@@ -44,6 +52,7 @@ export interface PlacedCircle {
 }
 
 export function edgeGap(a: PlacedCircle, b: PlacedCircle): number;
+export function footprintGap(a: PlacedCircle, b: PlacedCircle): number;
 export function resolveCollisions(placed: PlacedCircle[], rect: PadRect, gap?: number): boolean;
 export function packCircles(items: PackItem[], rect: PadRect): PlacedCircle[] | null;
 
@@ -77,3 +86,16 @@ export interface BubbleTile {
 }
 
 export function packBubbles(tiles: BubbleTile[], pad: PadRect): PlacedBubble[] | null;
+
+export interface VisibleGroup {
+  group: { name: string; tiles?: BubbleTile[] };
+  pad: PadRect;
+  placed: PlacedBubble[];
+  tiles: BubbleTile[];
+  more: number;
+}
+
+export function visibleGroups(
+  groups: { name: string; tiles?: BubbleTile[] }[],
+  pads: PadRect[],
+): VisibleGroup[];

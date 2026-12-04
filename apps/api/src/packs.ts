@@ -96,3 +96,38 @@ export function loadLivePacks(packsDir: string): EvidencePack[] {
 export function loadLivePackBriefs(packsDir: string): PackBrief[] {
   return loadLivePacks(packsDir).map(packToBrief);
 }
+
+export interface BriefsResponse {
+  source: "live" | "fixtures";
+  exampleData: boolean;
+  scanTime: string | null;
+  briefs: PackBrief[];
+}
+
+/**
+ * The /api/briefs response. Live mode NEVER serves fixtures: with no packs
+ * on disk yet it returns an empty live feed, and the pages show the empty
+ * state ("No scan yet. Run pnpm scan --live.") instead of example data.
+ * Demo mode always serves the fixtures, honestly labeled.
+ */
+export function buildBriefsResponse(opts: {
+  live: boolean;
+  packsDir: string;
+  fixtureBriefs: () => PackBrief[];
+  scanTime: string | null;
+}): BriefsResponse {
+  if (opts.live) {
+    return {
+      source: "live",
+      exampleData: false,
+      scanTime: opts.scanTime,
+      briefs: loadLivePackBriefs(opts.packsDir),
+    };
+  }
+  return {
+    source: "fixtures",
+    exampleData: true,
+    scanTime: opts.scanTime,
+    briefs: opts.fixtureBriefs(),
+  };
+}

@@ -21,7 +21,7 @@ import {
   type MapCandidate,
 } from "@gerak/core";
 import { loadEnvFile, coingeckoApiKey } from "./env.js";
-import { loadLivePackBriefs, loadLivePacks, packToBrief } from "./packs.js";
+import { loadLivePacks, packToBrief, buildBriefsResponse } from "./packs.js";
 
 const __dirname = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const WEB_DIR = resolve(__dirname, "../../web");
@@ -42,6 +42,9 @@ let livePacks: EvidencePack[] = [];
 let liveCalls = 0;
 let lastScanAt: string | null = null;
 let lastScanError: string | null = null;
+// The latest scan's counts — the Landing stats ("tokens scanned",
+// "triggers", "last scan time") read these from /api/health.
+let lastScanStats: { discovered: number; briefs: number; liveCalls: number; durationMs: number } | null = null;
 let client: CgClient | null = null;
 // The latest scan's map data (candidates + sector %) — the live Map is
 // built from the scan, not from the packs alone.
@@ -60,6 +63,12 @@ async function runScan(): Promise<void> {
     liveCalls = res.liveCalls;
     lastScanAt = new Date().toISOString();
     lastScanError = null;
+    lastScanStats = {
+      discovered: res.discovered,
+      briefs: res.briefs.length,
+      liveCalls: res.liveCalls,
+      durationMs: res.durationMs,
+    };
     liveMapCandidates = res.mapCandidates;
     liveCategoryChanges = res.categoryChanges;
     console.log(
@@ -149,6 +158,7 @@ function handler(req: IncomingMessage, res: ServerResponse): void {
         liveCalls,
         lastScanAt,
         lastScanError,
+        lastScanStats,
         keyPresent: LIVE,
         signing: "dry-run — server never signs; the user signs the memo in their wallet",
         note: LIVE
@@ -165,15 +175,18 @@ function handler(req: IncomingMessage, res: ServerResponse): void {
     }
     if (path === "/api/briefs") {
       // Live: briefs from the packs on disk (newest first). No packs yet
-      // (scan found nothing, or the dir is missing) -> fixture briefs,
-      // honestly labeled as example data.
-      if (LIVE) {
-        const live = loadLivePackBriefs(PACKS_DIR);
-        if (live.length > 0) {
-          return sendJson(res, 200, { source: "live", exampleData: false, scanTime: lastScanAt, briefs: live });
-        }
-      }
-      return sendJson(res, 200, { source: "fixtures", exampleData: true, scanTime: lastScanAt, briefs: briefs() });
+      // -> an empty live feed, never fixtures. The pages show the empty
+      // state ("No scan yet. Run pnpm scan --live.") instead.
+      return sendJson(
+        res,
+        200,
+        buildBriefsResponse({
+          live: LIVE,
+          packsDir: PACKS_DIR,
+          fixtureBriefs: briefs,
+          scanTime: lastScanAt,
+        }),
+      );
     }
     if (path === "/api/packs") {
       // Live: every pack on disk (all scans), not just the latest scan.

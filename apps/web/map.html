@@ -8,7 +8,7 @@
 <style>
 /* Bubble map (v7). Chrome, palette and fonts are v6; only the map area
    changed from treemap tiles to bubbles. Positions come from bubble.js
-   (circle packing), not from this file — the mockup's fixed coordinates were
+   (circle packing), not from this file — the v7 design's fixed coordinates were
    only the visual reference. */
 .bmap{padding:10px 12px;display:flex;flex-direction:column;min-height:0}
 .stage{flex:1;position:relative;min-height:0;overflow:hidden}
@@ -86,7 +86,7 @@
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
     </div>
-    <div class="clock" id="clock">4 Dec 2026, 18:22 WIB</div>
+    <div class="clock" id="clock">Dec 4, 2026, 18:22 WIB</div>
   </header>
   <div class="body">
     <div class="credits">
@@ -97,7 +97,7 @@
 
     <div class="mapwrap">
       <section class="card bmap">
-        <div class="hd"><h2>Peta Gerak</h2><span id="mapSub">Size = 24h volume · Color = % change · CoinGecko categories · fixture sample</span></div>
+        <div class="hd"><h2>GERAK Map</h2><span id="mapSub">Size = 24h volume · Color = % change · CoinGecko categories · fixture sample</span></div>
         <div class="stage" id="stage"></div>
       </section>
       <aside class="card side">
@@ -112,11 +112,11 @@
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div id="footMode">GERAK v7 mockup · Long Tail · AI Agents</div>
+    <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
 <script type="module">
-import { packBubbles, bubbleColors, logoSizeFor, metaFontFor, chipClassFor, fmtUsd, fmtPrice, padRect, PAD_RECTS, STAGE_W, STAGE_H, placeTooltip, layoutPads } from "./bubble.js";
+import { packBubbles, visibleGroups, bubbleColors, logoSizeFor, metaFontFor, chipClassFor, fmtUsd, fmtPrice, padRect, PAD_RECTS, STAGE_W, STAGE_H, placeTooltip, layoutPads } from "./bubble.js";
 
 const stage = document.getElementById("stage");
 const pills = document.getElementById("pills");
@@ -134,17 +134,17 @@ function signedPct(n) {
 
 function fmtTimeWib(iso) {
   if (!iso) return "";
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(iso));
 }
 
 function fmtDateWib(iso) {
   if (!iso) return "";
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(iso)).replace(",", "") + " WIB";
+  }).format(new Date(iso)) + " WIB";
 }
 
 function el(tag, cls, text) {
@@ -262,16 +262,27 @@ function render(data) {
     pills.append(home, el("span", "pill live", "LIVE"));
     if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
     clock.textContent = fmtDateWib(scanTime);
-    footMode.textContent = "GERAK v0.1.0 · Long Tail · AI Agents";
-    mapSub.textContent = `Size = 24h volume · Color = % change · CoinGecko categories · live scan ${fmtTimeWib(scanTime)} WIB`;
+    footMode.textContent = "GERAK · Long Tail · AI Agents";
+    const scanLabel = scanTime ? `live scan ${fmtTimeWib(scanTime)} WIB` : "live scan";
+    mapSub.textContent = `Size = 24h volume · Color = % change · CoinGecko categories · ${scanLabel}`;
     legSet.textContent = "Live scan";
     legFact1.innerHTML = `Bubble <strong>size</strong> is 24h volume. Bubble <strong>color</strong> is the trigger-window % change. Groups use official CoinGecko categories. Tokens without a coin id go to <strong>Onchain, unlisted</strong> — GeckoTerminal tags are not mixed in.`;
     legFact2.textContent = "Click a bubble to open its Live brief. Bubbles without a brief moved too, but no brief was built for them.";
-    legFact3.textContent = `Sources: [1] token/pool data · [2] /coins/categories · scan universe from trending + new Solana pools. Live scan ${fmtTimeWib(scanTime)} WIB.`;
+    legFact3.textContent = `Sources: [1] token/pool data · [2] /coins/categories · scan universe from trending + new Solana pools. ${scanTime ? `Live scan ${fmtTimeWib(scanTime)} WIB.` : "No scan yet."}`;
   }
 
-  // Demo: the fixed mockup pads. Live: the returned groups fill the stage
-  // on a dynamic grid (the server omits empty groups, so no empty pads).
+  // Live with no groups yet: the empty state, never fixtures.
+  if (live && groups.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "map-err";
+    empty.textContent = scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.";
+    stage.appendChild(empty);
+    return;
+  }
+
+  // Demo: the fixed v7 pads. Live: the returned groups fill the stage
+  // on a dynamic grid. visibleGroups drops any group that cannot pack, so
+  // no empty pad is ever drawn.
   let extra = 0;
   const pads = live
     ? layoutPads(groups.map((g) => g.name), STAGE_W, STAGE_H)
@@ -292,24 +303,16 @@ function render(data) {
   // mode the layout is recomputed without it so the remaining pads fill
   // the stage. (The packer caps diameters and never returns NaN, so a
   // drop should not happen — this is the safety net, not the fix.)
-  let shown = groups.map((g, gi) => ({
-    group: g,
-    pad: pads[gi],
-    placed: packBubbles(g.tiles ?? [], pads[gi]),
-  }));
-  if (live && shown.some((s) => !s.placed)) {
-    const kept = shown.filter((s) => s.placed);
-    const fresh = layoutPads(kept.map((s) => s.group.name), STAGE_W, STAGE_H);
-    shown = kept
-      .map((s, i) => ({ ...s, pad: fresh[i], placed: packBubbles(s.group.tiles ?? [], fresh[i]) }))
-      .filter((s) => s.placed);
+  let shown = visibleGroups(groups, pads);
+  if (live && shown.length < groups.length) {
+    const fresh = layoutPads(shown.map((s) => s.group.name), STAGE_W, STAGE_H);
+    shown = visibleGroups(shown.map((s) => s.group), fresh);
   }
-  shown = shown.filter((s) => s.placed);
 
   // Pass 2: draw the pads, then the bubbles (tooltip placement needs all
   // positions first).
   const allPlaced = [];
-  for (const { group: g, pad, placed } of shown) {
+  for (const { group: g, pad, placed, tiles, more } of shown) {
     const padEl = document.createElement("div");
     padEl.className = "grp" + (g.name === "Solana Meme" ? " meme" : "");
     padEl.style.left = pad.x + "px";
@@ -323,13 +326,14 @@ function render(data) {
     const sector = document.createElement("span");
     sector.textContent = g.sectorChange24h != null
       ? `sector ${signedPct(g.sectorChange24h)} (24h) [2]`
-      : g.name === "Onchain, unlisted"
-        ? "no CoinGecko category"
-        : "CoinGecko category";
+      : "sector n/a";
     gl.append(name, sector);
+    // The Onchain pad is capped at 8 bubbles (top by 24h volume). The rest
+    // are a chip in the header — never bubbles, so no label can overlap.
+    if (more > 0) gl.append(el("span", "chip low", `+${more} more`));
     padEl.appendChild(gl);
     stage.appendChild(padEl);
-    g.tiles.forEach((t, i) => allPlaced.push({ tile: t, pos: placed[i] }));
+    tiles.forEach((t, i) => allPlaced.push({ tile: t, pos: placed[i] }));
   }
   for (const item of allPlaced) {
     const others = allPlaced.filter((x) => x !== item).map((x) => x.pos);

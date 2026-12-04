@@ -128,7 +128,7 @@ export const MAX_BRIEFS_PER_POLL = 5;
 
 export const CAUSE_THRESHOLDS = {
   // Category move needed for "Sector rotation". Spec §7 suggests 3%, but
-  // the approved v6 mockup labels BONK "Sector rotation" with its category
+  // the approved v6 design labels BONK "Sector rotation" with its category
   // at -2.1% — so the working default is 2%. One place to change it.
   categoryMovePct: 2,
   thinReserveUsd: 80_000,

@@ -13,12 +13,12 @@
     <a class="brand" href="index.html">GERAK</a>
     <div class="tag">Why did it move?</div>
     <nav class="tabs"><a class="tab" href="live.html">Live</a><a class="tab" href="map.html">Map</a><a class="tab on" href="arena.html">Arena</a><a class="tab" href="pulse.html">Pulse</a><a class="tab" href="ask.html">Ask</a><a class="tab" href="about.html">About</a></nav>
-    <div class="pills">
+    <div class="pills" id="pills">
       <a class="home" href="index.html">← Home</a>
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
     </div>
-    <div class="clock">4 Dec 2026, 18:22 WIB</div>
+    <div class="clock" id="clock">Dec 4, 2026, 18:22 WIB</div>
   </header>
   <div class="body">
     <div class="credits">
@@ -28,18 +28,18 @@
     </div>
 
     <div class="arena">
-      <section class="card round">
-        <div class="kicker">GERAK Arena · round 3 of 5 · fixture sample</div>
-        <h1>Why did <span style="background:linear-gradient(90deg,#ff4fd8,#c026d3);-webkit-background-clip:text;background-clip:text;color:transparent">PIXEL</span> move <span class="up">+18.4%</span> (1h)?</h1>
-        <div class="hmeta"><span>$0.00412 · PIXEL/SOL</span><span class="chip flag">Evidence was locked until you guessed</span></div>
-        <div class="choices">
+      <section class="card round" id="roundCard">
+        <div class="kicker" id="arenaKicker">GERAK Arena · round 3 of 5 · fixture sample</div>
+        <h1 id="arenaQ">Why did <span style="background:linear-gradient(90deg,#ff4fd8,#c026d3);-webkit-background-clip:text;background-clip:text;color:transparent">PIXEL</span> move <span class="up">+18.4%</span> (1h)?</h1>
+        <div class="hmeta" id="arenaMeta"><span>$0.00412 · PIXEL/SOL</span><span class="chip flag">Evidence was locked until you guessed</span></div>
+        <div class="choices" id="arenaChoices">
           <div class="choice no">Sector rotation</div>
           <div class="choice on">New pool  ·  correct</div>
           <div class="choice no">News</div>
           <div class="choice no">Whale-thin liquidity</div>
           <div class="choice no">Unknown</div>
         </div>
-        <div class="reveal">
+        <div class="reveal" id="arenaReveal">
           <h3>Official label · New pool  ·  +10 points</h3>
           <p>You locked <strong>New pool</strong> before the evidence was shown. The pack agrees: a PIXEL/SOL pool opened 6h ago with $84k liquidity[3]. CoinGecko “Solana Meme” was <span class="dn">−2.1%[2]</span> (24h), so this is not sector rotation. No Coin Insights[4] or news[5] in 48h. Mint authority is still live[6].</p>
           <div class="row">
@@ -50,19 +50,19 @@
             <span class="btn go">Next move</span>
           </div>
         </div>
-        <div class="hist">
+        <div class="hist" id="arenaHist">
           <div class="lab">Earlier rounds this session</div>
           <div class="r"><span>1 · BONK −16.2% (6h)</span><span style="color:#5ee6a8;font-weight:700">Sector rotation · +10</span></div>
           <div class="r"><span>2 · ORBIT +22.0% (24h)</span><span style="color:#ff5c7a;font-weight:700">Guessed New pool · was Unknown · 0</span></div>
           <div class="r now"><span>3 · PIXEL +18.4% (1h)</span><span style="color:#5ee6a8;font-weight:700">New pool · +10</span></div>
         </div>
       </section>
-      <aside class="card board">
+      <aside class="card board" id="arenaBoard">
         <div class="hd"><h2>Local leaderboard</h2><span>this browser</span></div>
         <div style="font-size:11px;color:var(--faint)">Your score</div>
-        <div class="you">40 pts</div>
-        <div style="font-size:12px;color:var(--muted)">3 correct · 1 miss · streak 2</div>
-        <div class="lb">
+        <div class="you" id="arenaScore">40 pts</div>
+        <div style="font-size:12px;color:var(--muted)" id="arenaScoreLine">3 correct · 1 miss · streak 2</div>
+        <div class="lb" id="arenaLb">
           <div><span>1  POCONG</span><b>40</b></div>
           <div><span>2  Guest</span><b>20</b></div>
           <div><span>3  Demo</span><b>10</b></div>
@@ -74,8 +74,205 @@
   </div>
   <footer class="foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div>GERAK v6 mockup · Long Tail · AI Agents</div>
+    <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
+<script type="module">
+// Arena in --live reads rounds from /api/briefs (the latest scan's packs).
+// Demo mode keeps the static fixture rounds below. Score stays in
+// localStorage on this machine — no money, no bets, no prizes.
+const LABELS = ["News", "Sector rotation", "New pool", "Whale-thin liquidity", "Unknown"];
+const SCORE_KEY = "gerak-arena-score";
+
+const pills = document.getElementById("pills");
+const clock = document.getElementById("clock");
+const footMode = document.getElementById("footMode");
+const kicker = document.getElementById("arenaKicker");
+const q = document.getElementById("arenaQ");
+const meta = document.getElementById("arenaMeta");
+const choicesEl = document.getElementById("arenaChoices");
+const revealEl = document.getElementById("arenaReveal");
+const histEl = document.getElementById("arenaHist");
+const scoreEl = document.getElementById("arenaScore");
+const scoreLineEl = document.getElementById("arenaScoreLine");
+const lbEl = document.getElementById("arenaLb");
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function signedPct(n) {
+  return (n < 0 ? "−" : "+") + Math.abs(n).toFixed(1) + "%";
+}
+
+function fmtPrice(n) {
+  if (!Number.isFinite(n)) return "$0";
+  if (n === 0) return "$0";
+  const s = Math.abs(n) < 1 ? n.toPrecision(4) : n.toFixed(2);
+  return "$" + Number(s).toString();
+}
+
+function fmtTimeWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso));
+}
+
+function fmtDateWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso)) + " WIB";
+}
+
+function loadScore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SCORE_KEY) ?? "null");
+    if (s && Number.isFinite(s.correct) && Number.isFinite(s.total) && Number.isFinite(s.streak)) return s;
+  } catch { /* corrupted score — start over */ }
+  return { correct: 0, total: 0, streak: 0 };
+}
+
+function saveScore(s) {
+  try { localStorage.setItem(SCORE_KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
+}
+
+function renderScore(s) {
+  scoreEl.textContent = `${s.correct * 10} pts`;
+  scoreLineEl.textContent = `${s.correct} correct · ${s.total - s.correct} miss · streak ${s.streak}`;
+  lbEl.replaceChildren();
+  if (s.total === 0) {
+    lbEl.append(el("div", "", "No score yet — play a round."));
+    return;
+  }
+  const row = el("div", "");
+  row.append(el("span", "", "1  You"), el("b", "", String(s.correct * 10)));
+  lbEl.appendChild(row);
+  lbEl.append(el("div", "", "Scores stay in this browser."));
+}
+
+let briefs = [];
+let round = 0;
+let played = []; // { symbol, changePct, window, guess, label } in order
+let score = loadScore();
+
+function renderHist() {
+  histEl.replaceChildren();
+  histEl.append(el("div", "lab", "Earlier rounds this session"));
+  played.forEach((p, i) => {
+    const row = el("div", i === played.length - 1 ? "r now" : "r");
+    row.append(el("span", "", `${i + 1} · ${p.symbol} ${signedPct(p.changePct)} (${p.window})`));
+    const res = p.guess === p.label
+      ? el("span", "", `${p.label} · +10`)
+      : el("span", "", `Guessed ${p.guess} · was ${p.label} · 0`);
+    res.style.cssText = p.guess === p.label ? "color:#5ee6a8;font-weight:700" : "color:#ff5c7a;font-weight:700";
+    row.appendChild(res);
+    histEl.appendChild(row);
+  });
+}
+
+function renderRound() {
+  const b = briefs[round];
+  kicker.textContent = `GERAK Arena · round ${round + 1} of ${briefs.length} · live scan`;
+  q.replaceChildren();
+  q.append(document.createTextNode("Why did "));
+  const sym = el("span", "", b.symbol);
+  sym.style.cssText = "background:linear-gradient(90deg,#ff4fd8,#c026d3);-webkit-background-clip:text;background-clip:text;color:transparent";
+  q.append(sym, document.createTextNode(" move "));
+  const pct = el("span", b.changePct >= 0 ? "up" : "dn", signedPct(b.changePct));
+  q.append(pct, document.createTextNode(` (${b.window})?`));
+  meta.replaceChildren();
+  meta.append(el("span", "", `${fmtPrice(b.priceUsd)} · ${b.pair}`));
+  meta.append(el("span", "chip flag", "Evidence was locked until you guessed"));
+  choicesEl.replaceChildren();
+  for (const label of LABELS) {
+    const c = el("div", "choice", label);
+    c.addEventListener("click", () => guess(label));
+    choicesEl.appendChild(c);
+  }
+  revealEl.replaceChildren();
+  renderHist();
+}
+
+function guess(choice) {
+  const b = briefs[round];
+  const correct = choice === b.label;
+  score.total += 1;
+  if (correct) { score.correct += 1; score.streak += 1; } else { score.streak = 0; }
+  saveScore(score);
+  renderScore(score);
+  played.push({ symbol: b.symbol, changePct: b.changePct, window: b.window, guess: choice, label: b.label });
+  for (const c of choicesEl.children) {
+    c.classList.remove("on", "no");
+    if (c.textContent === b.label) { c.classList.add("on"); c.textContent = `${b.label}  ·  correct`; }
+    else {
+      c.classList.add("no");
+      if (c.textContent === choice && !correct) c.textContent = `${choice}  ·  guessed`;
+    }
+  }
+  revealEl.replaceChildren();
+  revealEl.append(el("h3", "", correct
+    ? `Official label · ${b.label}  ·  +10 points`
+    : `Guessed ${choice} · was ${b.label} · 0`));
+  const p = el("p", "");
+  p.append(document.createTextNode(
+    `You locked ${choice} before the evidence was shown. The pack agrees: ` +
+    (b.bullets ?? []).join(" "),
+  ));
+  revealEl.appendChild(p);
+  const row = el("div", "row");
+  row.append(el("span", "chip med", `Confidence ${b.confidence.toLowerCase()}`));
+  row.append(el("span", "chip new", b.label));
+  const open = el("a", "btn cg", "Open brief in Live");
+  open.href = "live.html";
+  row.appendChild(open);
+  const next = el("span", "btn go", round + 1 < briefs.length ? "Next move" : "No more moves");
+  next.addEventListener("click", () => {
+    if (round + 1 < briefs.length) { round += 1; renderRound(); }
+  });
+  row.appendChild(next);
+  revealEl.appendChild(row);
+  const srcs = el("div", "", "");
+  srcs.style.cssText = "margin-top:10px;font-size:11px;color:var(--faint);line-height:1.45";
+  srcs.innerHTML = (b.sources ?? []).map((s) => `[${s.n}] ${s.method} ${s.path}`).join("<br>");
+  revealEl.appendChild(srcs);
+  renderHist();
+}
+
+function renderEmpty(scanTime) {
+  kicker.textContent = "GERAK Arena · live scan";
+  q.replaceChildren();
+  q.append(document.createTextNode(scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live."));
+  meta.replaceChildren();
+  choicesEl.replaceChildren();
+  revealEl.replaceChildren();
+  histEl.replaceChildren();
+}
+
+fetch("/api/briefs")
+  .then((r) => r.json())
+  .then((data) => {
+    const live = data.source === "live" && !data.exampleData;
+    if (!live) return; // demo mode keeps the static fixture rounds
+    const scanTime = data.scanTime ?? null;
+    pills.replaceChildren();
+    const home = el("a", "home", "← Home");
+    home.href = "index.html";
+    pills.append(home, el("span", "pill live", "LIVE"));
+    if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
+    clock.textContent = fmtDateWib(scanTime);
+    footMode.textContent = "GERAK · Long Tail · AI Agents";
+    briefs = (data.briefs ?? []).slice(0, 5);
+    renderScore(score);
+    if (briefs.length === 0) { renderEmpty(scanTime); return; }
+    renderRound();
+  })
+  .catch(() => { /* leave the static fixture rounds on a failed fetch */ });
+</script>
 </body>
 </html>

@@ -13,7 +13,7 @@
     <a class="brand" href="index.html">GERAK</a>
     <div class="tag">Why did it move?</div>
     <nav class="tabs"><a class="tab" href="live.html">Live</a><a class="tab" href="map.html">Map</a><a class="tab" href="arena.html">Arena</a><a class="tab" href="pulse.html">Pulse</a><a class="tab" href="ask.html">Ask</a><a class="tab" href="about.html">About</a></nav>
-    <div class="pills">
+    <div class="pills" id="pills">
       <span class="pill dry">Dry-run</span>
       <span class="pill ex">Example data</span>
       <a class="btn go" href="live.html" style="padding:8px 14px;font-size:12px">Open Live</a>
@@ -31,14 +31,20 @@
       <span class="credit sol">Built on Solana</span>
       <span class="credit cg">Powered by CoinGecko API</span>
       <span class="credit st">Long Tail Hackathon by Superteam x CoinGecko</span>
-      <span class="pill ex">Example data · not a live run</span>
+      <span class="pill ex" id="heroPill">Example data · not a live run</span>
     </div>
   </section>
+
+  <div class="lstats" id="liveStats">
+    <div class="lstat"><lab>Tokens scanned</lab><b id="statScanned">—</b><span id="statScannedSub">demo — no live scan</span></div>
+    <div class="lstat"><lab>Sharp moves</lab><b id="statBriefs">3</b><span id="statBriefsSub">fixture briefs</span></div>
+    <div class="lstat"><lab>Last scan</lab><b id="statScan">—</b><span id="statScanSub">demo</span></div>
+  </div>
 
   <section class="section" id="menu">
     <div class="section-hd">
       <h2>Start here</h2>
-      <p>Each card goes to its own page. All figures on these pages are a fixture sample.</p>
+      <p id="menuSub">Each card goes to its own page. All figures on these pages are a fixture sample.</p>
     </div>
     <div class="menu">
       <a class="menu-card" href="live.html">
@@ -50,7 +56,7 @@
       <a class="menu-card" href="map.html">
         <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/></svg></div>
         <h3>Map</h3>
-        <p>See movers by CoinGecko category. Tile size is volume; color is the % change.</p>
+        <p>See movers by CoinGecko category. Bubble size is 24h volume; color is the % change.</p>
         <span class="open">Open →</span>
       </a>
       <a class="menu-card" href="arena.html">
@@ -115,8 +121,86 @@
 
   <footer class="foot land-foot">
     <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
-    <div>GERAK v6 mockup · Example data · <a href="about.html">About</a></div>
+    <div id="footMode">GERAK · Long Tail · AI Agents · <a href="about.html">About</a></div>
   </footer>
 </div>
+<script type="module">
+// Landing stats in --live come from /api/health (the latest scan) and
+// /api/briefs. Demo mode shows the fixture counts, honestly labeled.
+const pills = document.getElementById("pills");
+const heroPill = document.getElementById("heroPill");
+const menuSub = document.getElementById("menuSub");
+const liveStats = document.getElementById("liveStats");
+const statScanned = document.getElementById("statScanned");
+const statScannedSub = document.getElementById("statScannedSub");
+const statBriefs = document.getElementById("statBriefs");
+const statBriefsSub = document.getElementById("statBriefsSub");
+const statScan = document.getElementById("statScan");
+const statScanSub = document.getElementById("statScanSub");
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function fmtTimeWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso));
+}
+
+function fmtDateWib(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso)) + " WIB";
+}
+
+Promise.all([
+  fetch("/api/health").then((r) => r.json()),
+  fetch("/api/briefs").then((r) => r.json()),
+])
+  .then(([health, data]) => {
+    const live = health.mode === "live" && data.source === "live" && !data.exampleData;
+    const briefs = data.briefs ?? [];
+    if (!live) {
+      // Demo: the fixture brief count, honestly labeled. Static HTML
+      // already shows it; the API confirms the number.
+      statBriefs.textContent = String(briefs.length);
+      statBriefsSub.textContent = "fixture briefs";
+      return;
+    }
+    const scanTime = health.lastScanAt ?? data.scanTime ?? null;
+    const stats = health.lastScanStats ?? null;
+    pills.replaceChildren();
+    pills.append(el("span", "pill live", "LIVE"));
+    if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
+    const open = el("a", "btn go", "Open Live");
+    open.href = "live.html";
+    open.style.cssText = "padding:8px 14px;font-size:12px";
+    pills.appendChild(open);
+    heroPill.textContent = "Live data · latest scan";
+    heroPill.classList.remove("ex");
+    menuSub.textContent = "Each card goes to its own page. Live data from the latest scan.";
+    if (!scanTime) {
+      liveStats.replaceChildren();
+      const empty = el("div", "", "No scan yet. Run pnpm scan --live.");
+      empty.style.cssText = "padding:18px 24px;font-size:13px;color:var(--muted);grid-column:1 / -1";
+      liveStats.appendChild(empty);
+      return;
+    }
+    statScanned.textContent = stats ? String(stats.discovered) : "—";
+    statScannedSub.textContent = stats ? `${stats.liveCalls} live API calls` : "live scan";
+    statBriefs.textContent = String(stats ? stats.briefs : briefs.length);
+    statBriefsSub.textContent = "live briefs";
+    statScan.textContent = fmtTimeWib(scanTime);
+    statScanSub.textContent = fmtDateWib(scanTime);
+  })
+  .catch(() => { /* leave the static demo stats on a failed fetch */ });
+</script>
 </body>
 </html>
