@@ -79,34 +79,37 @@ Aturan dicek berurutan, yang pertama cocok yang menang:
 
 ---
 
-## How CoinGecko (buat juri yang mau ngecek cepat)
+## How CoinGecko is used
 
-Semua data GERAK datang dari CoinGecko API dan GeckoTerminal (onchain). Base URL key Analyst/Pro: `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`.
+All GERAK data comes from the CoinGecko API and GeckoTerminal (onchain). Analyst/Pro base URL: `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`.
 
-Yang dipakai (atau direncanakan) di pipeline:
+Endpoints used (or planned) in the pipeline:
 
-- **Cari kandidat:** `/onchain/networks/solana/trending_pools`, `/onchain/networks/solana/new_pools`, `/coins/top_gainers_losers` (Analyst), lalu cek platform Solana lewat `/coins/{id}`.
-- **Bangun evidence pack:** `/onchain/networks/solana/tokens/{address}`, `.../tokens/{address}/info`, `.../tokens/{address}/pools`, `/coins/categories`, `/coins/{id}`, `/insights` (Coin Insights, Analyst), `/news` (Analyst), `/onchain/simple/networks/solana/token_price/{addresses}`.
-- **Tanya GERAK:** `/search` dan `/onchain/search/pools` buat nyari mint dari nama/ticker.
+- **Find candidates:** `/onchain/networks/solana/trending_pools`, `/onchain/networks/solana/new_pools`, `/coins/top_gainers_losers` (Analyst), then confirm the Solana platform via `/coins/{id}`.
+- **Build the evidence pack:** `/onchain/networks/solana/tokens/{address}`, `.../tokens/{address}/info`, `.../tokens/{address}/pools`, `/coins/categories`, `/coins/{id}`, `/insights` (Coin Insights, Analyst), `/news` (Analyst), `/onchain/simple/networks/solana/token_price/{addresses}`.
+- **Ask GERAK:** `/search` and `/onchain/search/pools` to resolve a mint from a name or ticker.
 
-Aturan main: tiap angka di brief harus udah ada di pack. Kalau insights/news kosong, pack nulis "kosong" — penulis nggak boleh ngarang headline. Template writer itu default; kalau nanti ada LLM polish (cuma di `--live`), ada **number guard** yang ngecek tiap angka di draft ke pack — kalau ada yang nggak cocok, draft dibuang dan template yang tampil.
+Ground rule: every number in a brief must already be in the evidence pack. If insights or news come back empty, the pack says "empty" and the writer may not invent a headline. The template writer is the default. If an optional LLM polish is enabled (`--live` only), a **number guard** checks every number in the draft against the pack; if any number doesn't match, the draft is discarded and the template version is shown instead.
 
-**Analyst key gratis buat hackathon:** 500k calls / 500 RPM, cuma buat proyek ini, berakhir 31 Des 2026. Kalau kamu belum klaim, klaim sebelum **12 Des 2026, 23:59 UTC (13 Des 2026, 06:59 WIB)** — form-nya tutup tanggal itu. Key-nya taruh di `.env` (lihat `.env.example`), **jangan pernah di-commit**.
+**Free Analyst key for the hackathon:** 500k calls / 500 RPM, for this project only, valid until 31 Dec 2026. Put the key in `.env` (see `.env.example`) and **never commit it**.
+
+> Klaim Analyst key sebelum **12 Des 2026, 23:59 UTC (13 Des 2026, 06:59 WIB)** — form-nya tutup tanggal itu.
 
 ---
 
-## How Solana (buat juri yang mau ngecek cepat)
 
-GERAK pakai Solana di dua lapis:
+## How Solana is used
 
-- **Lapis A (inti):** semua data universe, trigger, likuiditas, pool baru, dan safety flag datang dari endpoint onchain GeckoTerminal dengan `network=solana`. Kalau endpoint itu mati, GERAK nggak punya apa-apa buat dibilang.
-- **Lapis B (demo):** tombol **Publish this brief on Solana** di tiap brief. Server cuma bikin transaksi **unsigned** berisi SPL Memo pendek, contoh:
+GERAK uses Solana on two layers:
+
+- **Layer A (core):** the whole token universe, move triggers, liquidity, new pools and safety flags come from GeckoTerminal onchain endpoints with `network=solana`. Without them, GERAK has nothing to explain.
+- **Layer B (demo):** every brief has a **Publish this brief on Solana** button. The server only builds an **unsigned** transaction containing a short SPL Memo, for example:
   ```
-  GERAK v1|PIXEL|1h|+18.4%|Medium|<hash pack>
+  GERAK v1|PIXEL|1h|+18.4%|Medium|<pack hash>
   ```
-  Kamu yang sambungin dompet (Phantom atau wallet adapter lain) dan kamu yang tanda tangan. Di dry-run, tombol ini cuma nunjukin isi memo-nya — nggak ada yang dikirim. Nggak ada SOL yang pindah ke siapa pun. Agen nggak pernah pegang private key.
+  The user connects their own wallet (Phantom or any wallet adapter) and signs it themselves. In dry-run, the button only shows the memo content; nothing is sent. No SOL moves to anyone, and the agent never holds a private key.
 
-Nggak ada swap, nggak ada Jupiter, nggak ada QRIS, nggak ada pembayaran di proyek ini.
+No swaps, no Jupiter, no payments of any kind in this project.
 
 ---
 
