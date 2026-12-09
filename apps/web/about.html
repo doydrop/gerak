@@ -42,7 +42,7 @@
           <a class="btn go" href="live.html">Open Live</a>
           <a class="btn cg" href="index.html">Back to home</a>
         </div>
-        <p style="margin-top:14px;font-size:12px;color:var(--muted);line-height:1.5">How the memo publish works: the Live page asks <code>/api/memo/:symbol</code> for the memo (capped at 120 UTF-8 bytes), shows it in a preview panel, and — in live mode only — builds a legacy Transaction in the browser with exactly one instruction (the SPL Memo program, your wallet as the only signer) for you to sign in your own wallet. The server never signs and holds no key. Real-wallet acceptance has not been tested yet.</p>
+        <p style="margin-top:14px;font-size:12px;color:var(--muted);line-height:1.5">How the memo publish works: the Live page asks <code>/api/memo/:symbol</code> for the memo (capped at 120 UTF-8 bytes), shows it in a preview panel, and — in live mode only — builds a legacy Transaction in the browser with exactly one instruction (the SPL Memo program, your wallet as the only signer) for you to sign in your own wallet. The server never signs and holds no key. Tested end to end with a real Phantom wallet on Solana devnet.</p>
       </section>
       <aside class="card panel">
         <div class="hd"><h2>Official cause labels</h2><span>five only</span></div>

@@ -324,7 +324,17 @@ function render(data) {
   if (live && groups.length === 0) {
     const empty = document.createElement("div");
     empty.className = "map-err";
-    empty.textContent = scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.";
+    if (scanTime) {
+      // A scan ran but found no sharp moves: say so and point at the
+      // demo (example data). Never the fixtures.
+      empty.textContent = "No sharp moves yet. The agent scans every 15 minutes. ";
+      const link = document.createElement("a");
+      link.href = "https://demo-gerak.43-156-242-233.sslip.io/live.html";
+      link.textContent = "See example data";
+      empty.appendChild(link);
+    } else {
+      empty.textContent = "No scan yet. Run pnpm scan --live.";
+    }
     scaler.appendChild(empty);
     fitStage(120);
     return;

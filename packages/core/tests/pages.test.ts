@@ -24,7 +24,9 @@ describe("Live page", () => {
 
   it("Live page shows the empty state in live mode with no scan", () => {
     assert.ok(live.includes("No scan yet. Run pnpm scan --live."), "live empty state exists");
-    assert.ok(live.includes("No sharp moves in the latest scan."), "scan-ran-but-empty state exists");
+    assert.ok(live.includes("No sharp moves yet. The agent scans every 15 minutes."), "scan-ran-but-empty state exists");
+    assert.ok(live.includes("See example data"), "empty state links to the demo");
+    assert.ok(live.includes("https://demo-gerak.43-156-242-233.sslip.io/live.html"), "demo link URL is the live demo");
   });
 
   it("contains no hardcoded fixture brief content", () => {
@@ -41,7 +43,9 @@ describe("Live page", () => {
 describe("Map page", () => {
   it("shows the empty state in live mode with no scan", () => {
     assert.ok(map.includes("No scan yet. Run pnpm scan --live."), "live empty state exists");
-    assert.ok(map.includes("No sharp moves in the latest scan."), "scan-ran-but-empty state exists");
+    assert.ok(map.includes("No sharp moves yet. The agent scans every 15 minutes."), "scan-ran-but-empty state exists");
+    assert.ok(map.includes("See example data"), "empty state links to the demo");
+    assert.ok(map.includes("https://demo-gerak.43-156-242-233.sslip.io/live.html"), "demo link URL is the live demo");
   });
 
   it("uses layoutPads in live mode and the neutral legend text", () => {
@@ -78,7 +82,9 @@ describe("Ask page", () => {
 
   it("shows the empty state in live mode with no scan", () => {
     assert.ok(ask.includes("No scan yet. Run pnpm scan --live."), "live empty state replaces the hint when there are no briefs");
-    assert.ok(ask.includes("No sharp moves in the latest scan."), "scan-ran-but-empty state exists");
+    assert.ok(ask.includes("No sharp moves yet. The agent scans every 15 minutes."), "scan-ran-but-empty state exists");
+    assert.ok(ask.includes("See example data"), "empty state links to the demo");
+    assert.ok(ask.includes("https://demo-gerak.43-156-242-233.sslip.io/live.html"), "demo link URL is the live demo");
   });
 
   it("starts with a hint, not a blank panel, and no hardcoded BONK answer", () => {
@@ -110,6 +116,9 @@ describe("Pulse page", () => {
   it("fetches /api/briefs and renders the top-5 card from live packs in live mode", () => {
     assert.ok(pulse.includes('fetch("/api/briefs")'), "rows come from the API");
     assert.ok(pulse.includes("No scan yet. Run pnpm scan --live."), "live empty state exists");
+    assert.ok(pulse.includes("No sharp moves yet. The agent scans every 15 minutes."), "scan-ran-but-empty state exists");
+    assert.ok(pulse.includes("See example data"), "empty state links to the demo");
+    assert.ok(pulse.includes("https://demo-gerak.43-156-242-233.sslip.io/live.html"), "demo link URL is the live demo");
     assert.ok(pulse.includes("pill live"), "LIVE pill replaces the example-data pill in live mode");
     assert.ok(pulse.includes("Live data · latest scan"), "live date line replaces the example-data line");
   });
@@ -205,5 +214,36 @@ describe("Pixel headings (Silkscreen, self-hosted)", () => {
     assert.ok(styles.includes("text-transform:uppercase;letter-spacing:.04em"), "pixel rule is uppercase with 0.04em spacing");
     // Numbers inside a page title stay in the body font.
     assert.ok(styles.includes("h1 .up,h1 .dn{font-family:Inter,sans-serif}"), "title % numbers stay in Inter");
+  });
+});
+
+describe("Vercel front (vercel-front branch)", () => {
+  it("vercel.json serves apps/web as a static site and proxies /api to the VPS", () => {
+    const cfg = JSON.parse(readFileSync(resolve("vercel.json"), "utf-8"));
+    assert.equal(cfg.outputDirectory, "apps/web", "static output is apps/web");
+    assert.equal(cfg.framework, null, "no framework");
+    assert.equal(cfg.buildCommand, "", "no build step");
+    assert.equal(cfg.installCommand, "echo skip", "no install step");
+    assert.equal(cfg.cleanUrls, false, "cleanUrls stays off");
+    assert.equal(cfg.rewrites.length, 1, "one rewrite");
+    assert.equal(cfg.rewrites[0].source, "/api/:path*", "rewrite catches /api/*");
+    assert.equal(
+      cfg.rewrites[0].destination,
+      "https://gerak.43-156-242-233.sslip.io/api/:path*",
+      "rewrite points at the VPS API",
+    );
+  });
+
+  it("no page calls an absolute localhost URL (relative /api only)", () => {
+    for (const [name, text] of [["live", live], ["map", map], ["ask", ask], ["arena", arena], ["pulse", pulse], ["index", index], ["about", about]]) {
+      assert.ok(!text.includes("http://localhost"), `${name} has no http://localhost URL`);
+      assert.ok(!text.includes("http://127.0.0.1"), `${name} has no http://127.0.0.1 URL`);
+      assert.ok(!text.includes("https://localhost"), `${name} has no https://localhost URL`);
+    }
+  });
+
+  it("the About page states the real-wallet devnet test", () => {
+    assert.ok(about.includes("Tested end to end with a real Phantom wallet on Solana devnet."), "About states the devnet test");
+    assert.ok(!about.includes("Real-wallet acceptance has not been tested yet."), "stale untested sentence is gone");
   });
 });

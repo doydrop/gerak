@@ -421,9 +421,20 @@ fetch("/api/briefs")
     }
     if (briefs.length === 0) {
       // Live with no packs yet: the empty state, never fixtures.
-      const empty = live
-        ? (data.scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.")
-        : "No briefs yet.";
+      if (live && data.scanTime) {
+        // A scan ran but found no sharp moves: say so and point at the
+        // demo (example data). Never the fixtures.
+        const msg = "No sharp moves yet. The agent scans every 15 minutes. ";
+        const link = el("a", null, "See example data");
+        link.href = "https://demo-gerak.43-156-242-233.sslip.io/live.html";
+        for (const list of [feedList, briefEl]) {
+          const box = el("div", "map-err", msg);
+          box.append(link.cloneNode(true));
+          list.append(box);
+        }
+        return;
+      }
+      const empty = live ? "No scan yet. Run pnpm scan --live." : "No briefs yet.";
       feedList.append(el("div", "map-err", empty));
       briefEl.append(el("div", "map-err", empty));
       return;

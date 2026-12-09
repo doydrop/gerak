@@ -169,8 +169,18 @@ function renderRows(briefs) {
 function renderEmpty(scanTime) {
   pulseRows.replaceChildren();
   const row = el("div", "prow");
-  const why = el("div", "why", scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.");
+  const why = el("div", "why");
   why.style.gridColumn = "1 / -1";
+  if (scanTime) {
+    // A scan ran but found no sharp moves: say so and point at the
+    // demo (example data). Never the fixtures.
+    why.textContent = "No sharp moves yet. The agent scans every 15 minutes. ";
+    const link = el("a", null, "See example data");
+    link.href = "https://demo-gerak.43-156-242-233.sslip.io/live.html";
+    why.append(link);
+  } else {
+    why.textContent = "No scan yet. Run pnpm scan --live.";
+  }
   row.append(why);
   pulseRows.appendChild(row);
 }

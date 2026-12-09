@@ -287,7 +287,19 @@ fetch("/api/briefs")
       // Live with no scan yet: the empty state, not a blank panel.
       if ((data.briefs ?? []).length === 0) {
         const hint = document.getElementById("threadHint");
-        if (hint) hint.textContent = scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.";
+        if (hint) {
+          if (scanTime) {
+            // A scan ran but found no sharp moves: say so and point at
+            // the demo (example data). Never the fixtures.
+            hint.textContent = "No sharp moves yet. The agent scans every 15 minutes. ";
+            const link = document.createElement("a");
+            link.href = "https://demo-gerak.43-156-242-233.sslip.io/live.html";
+            link.textContent = "See example data";
+            hint.appendChild(link);
+          } else {
+            hint.textContent = "No scan yet. Run pnpm scan --live.";
+          }
+        }
       }
     } else {
       setSuggestions(["BONK", "PIXEL", "ORBIT"]);
