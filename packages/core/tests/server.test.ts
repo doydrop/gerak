@@ -15,7 +15,7 @@ import {
 } from "../../../apps/api/src/app.js";
 import { readServerConfig } from "../../../apps/api/src/env.js";
 import { startPoller } from "../../../apps/api/src/poller.js";
-import { loadAllFixtures } from "../src/index.js";
+import { loadAllFixtures, computeCauseLabel } from "../src/index.js";
 
 function mockReq(
   url: string,
@@ -252,6 +252,56 @@ describe("GET /api/memo in live mode reads packs on disk", () => {
       const symRes = await call(handler, mockReq("/api/memo/Jesus"));
       assert.equal(symRes.status, 200);
       assert.ok(JSON.parse(symRes.body).memo.includes("+2402.2%"), "symbol fallback finds the newest pack");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("/api/map: a tile whose mint has a pack on disk (latest scan built none) is hasPack with the pack's label", async () => {
+    const { dir, mintOld } = makePacksDir();
+    try {
+      const onDisk = JSON.parse(readFileSync(join(dir, "jesus-old.json"), "utf-8"));
+      const cand = {
+        mint: mintOld,
+        symbol: "Jesus",
+        changePct: -26.8,
+        window: "1h",
+        priceUsd: 0.01,
+        volumeUsdH24: 100_000,
+        logoUrl: null,
+        categoryName: "Onchain, unlisted",
+        label: "Unknown",
+        hasPack: false,
+      };
+      // Latest scan built 0 new packs (s.packs empty), candidates carry hasPack false.
+      const handler = createHandler(
+        demoOpts({
+          live: true,
+          mode: "live",
+          packsDir: dir,
+          getLiveState: () => ({
+            packs: [],
+            liveCalls: 0,
+            lastScanAt: "2026-12-09T05:22:19Z",
+            lastScanError: null,
+            lastScanStats: null,
+            mapCandidates: [cand as never, { ...cand, mint: "NoPackMintCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", symbol: "NOPACK" } as never],
+            categoryChanges: {},
+          }),
+        }),
+      );
+      const res = await call(handler, mockReq("/api/map"));
+      assert.equal(res.status, 200);
+      const tiles = JSON.parse(res.body).groups.flatMap((g: { tiles: unknown[] }) => g.tiles) as {
+        mint: string;
+        hasPack: boolean;
+        label: string;
+      }[];
+      const jesus = tiles.find((t) => t.mint === mintOld)!;
+      assert.equal(jesus.hasPack, true, "a brief on disk makes the tile linkable");
+      assert.equal(jesus.label, computeCauseLabel(onDisk));
+      const nope = tiles.find((t) => t.mint.startsWith("NoPackMint"))!;
+      assert.equal(nope.hasPack, false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

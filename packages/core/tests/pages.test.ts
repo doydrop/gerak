@@ -16,6 +16,13 @@ const styles = readFileSync(resolve("apps/web/styles.css"), "utf-8");
 const server = readFileSync(resolve("apps/api/src/server.ts"), "utf-8");
 
 describe("Live page", () => {
+  it("live.html selects the brief named by ?mint= and Map bubbles link to live.html?mint=", () => {
+    assert.ok(live.includes('new URLSearchParams(location.search).get("mint")'), "live.html reads ?mint=");
+    assert.ok(live.includes("briefIndexForMint(feed"), "live.html picks the feed index for that mint");
+    assert.ok(live.includes("renderBrief(feed[selected], live)"), "live.html renders the selected brief");
+    assert.ok(map.includes('tile.mint ? "live.html?mint=" + encodeURIComponent(tile.mint)'), "Map bubbles link with the mint");
+  });
+
   it("fetches /api/briefs and shows a LIVE badge in live mode", () => {
     assert.ok(live.includes('fetch("/api/briefs")'), "renders from the API");
     assert.ok(live.includes("LIVE"), "LIVE badge text exists");

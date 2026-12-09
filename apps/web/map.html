@@ -262,7 +262,9 @@ function makeBubble(tile, pos, tipPos) {
   const linkable = tile.hasPack !== false;
   const a = document.createElement(linkable ? "a" : "div");
   a.className = "bubble" + (tiny ? " tiny" : "");
-  if (linkable) a.href = "live.html";
+  // With a mint, open that token's brief (live.html selects ?mint=);
+  // without one (demo fixture tiles with no brief) open the Live feed.
+  if (linkable) a.href = tile.mint ? "live.html?mint=" + encodeURIComponent(tile.mint) : "live.html";
   a.style.left = x + "px";
   a.style.top = y + "px";
   a.style.width = d + "px";

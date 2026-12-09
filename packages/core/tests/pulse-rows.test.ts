@@ -5,7 +5,7 @@
 // mints that share a symbol with a short mint suffix.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dedupePulseRows, dedupeByMint, briefLiquidity, mintSuffix } from "../../../apps/web/pulse-rows.js";
+import { dedupePulseRows, dedupeByMint, briefLiquidity, mintSuffix, briefIndexForMint } from "../../../apps/web/pulse-rows.js";
 
 function brief(over: Record<string, unknown>) {
   return {
@@ -175,5 +175,15 @@ describe("dedupeByMint (shared by Live and Pulse)", () => {
     const pulseJesus = pulse.find((b) => b.symbol === "Jesus");
     assert.equal(liveJesus?.changePct, pulseJesus?.changePct, "the same mint shows the same % in Live and Pulse");
     assert.equal(liveJesus?.changePct, 2402.2);
+  });
+
+  it("live.html?mint= selects that token's brief; no mint or unknown mint falls back to the top brief", () => {
+    const feed = [
+      brief({ mint: "TopMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "TOP" }),
+      brief({ mint: "BitcatMintBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", symbol: "BITCAT" }),
+    ];
+    assert.equal(briefIndexForMint(feed, "BitcatMintBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"), 1);
+    assert.equal(briefIndexForMint(feed, null), 0);
+    assert.equal(briefIndexForMint(feed, "UnknownMintCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"), 0);
   });
 });

@@ -28,3 +28,9 @@ export function dedupePulseRows(
   limit?: number,
   opts?: { nowMs?: number; maxAgeMs?: number },
 ): PulseRow[];
+
+/** Index of the brief for ?mint= in the feed, or 0 (top brief) if none. */
+export function briefIndexForMint(
+  feed: PulseBriefLike[] | null | undefined,
+  mint: string | null | undefined,
+): number;

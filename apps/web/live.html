@@ -71,7 +71,7 @@
 </div>
 <script type="module">
 import { fmtUsd, fmtPrice, chipClassFor } from "./bubble.js";
-import { dedupeByMint } from "./pulse-rows.js";
+import { dedupeByMint, briefIndexForMint } from "./pulse-rows.js";
 import { windowPricePoints } from "./chart-points.js";
 
 const feedList = document.getElementById("feedList");
@@ -373,14 +373,14 @@ function renderBrief(b, live) {
   briefEl.append(kicker, h1, sub, chart, stats, tl, acts, panel);
 }
 
-function renderFeed(briefs, live, scanTime) {
+function renderFeed(briefs, live, scanTime, selected = 0) {
   // One row per mint (the same brief Pulse shows), so the % in the feed
   // and the % in Pulse always match for the same token. The input order
   // (newest first) is preserved.
   const feed = dedupeByMint(briefs);
   feedList.replaceChildren();
   feed.forEach((b, i) => {
-    const a = el("a", "listing" + (i === 0 ? " sel" : ""));
+    const a = el("a", "listing" + (i === selected ? " sel" : ""));
     a.href = "#";
     a.addEventListener("click", (e) => {
       e.preventDefault();
@@ -439,8 +439,12 @@ fetch("/api/briefs")
       briefEl.append(el("div", "map-err", empty));
       return;
     }
-    renderFeed(briefs, live, data.scanTime);
-    renderBrief(briefs[0], live);
+    // ?mint=<mint> (from a Map bubble) opens that token's brief; no mint
+    // or an unknown mint falls back to the top brief.
+    const feed = dedupeByMint(briefs);
+    const selected = briefIndexForMint(feed, new URLSearchParams(location.search).get("mint"));
+    renderFeed(briefs, live, data.scanTime, selected);
+    renderBrief(feed[selected], live);
   })
   .catch(() => {
     feedList.append(el("div", "map-err", "Live feed failed to load. Try reloading the page."));

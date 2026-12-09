@@ -98,3 +98,14 @@ export function dedupePulseRows(briefs, limit = 5, opts = {}) {
     };
   });
 }
+
+/**
+ * Which brief live.html?mint=<mint> opens: the index (in the deduped,
+ * newest-first feed) of the brief whose mint matches exactly. 0 — the top
+ * brief — when there is no mint or no brief has it.
+ */
+export function briefIndexForMint(feed, mint) {
+  if (!mint) return 0;
+  const i = (feed ?? []).findIndex((b) => b?.mint === mint);
+  return i >= 0 ? i : 0;
+}

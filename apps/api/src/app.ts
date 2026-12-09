@@ -126,10 +126,14 @@ export function createHandler(opts: AppOptions): (req: IncomingMessage, res: Ser
 
   function liveMap() {
     const s = opts.getLiveState();
+    // Join against every pack on disk (the same source as /api/briefs),
+    // not s.packs: s.packs is only the latest scan's NEW packs, and dedup
+    // means a token that already has a brief is not rebuilt — so the
+    // latest scan usually has none and every tile came out hasPack:false.
     return {
       mode: "live",
       scanTime: s.lastScanAt,
-      groups: buildMapGroups(s.mapCandidates, s.packs, s.categoryChanges),
+      groups: buildMapGroups(s.mapCandidates, loadLivePacks(opts.packsDir), s.categoryChanges),
     };
   }
 
