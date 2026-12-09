@@ -8,6 +8,7 @@ GERAK **never trades, never signs, never spends.** It only reads data and writes
 
 This is a CoinGecko × Superteam **Long Tail** hackathon project, **AI Agents** track. Submission deadline: **15 December 2026, 23:59 UTC (16 Dec 2026, 06:59 WIB)**.
 
+- **Demo video (2:47):** https://youtu.be/eFoR_WN5_sQ
 - **Live app:** https://gerak-pocong.vercel.app (the live server scans every 15 minutes)
 - **Example-data demo (secondary):** https://demo-gerak.43-156-242-233.sslip.io
 - **Devnet proof, SPL Memo signed in Phantom:** [Solscan transaction](https://solscan.io/tx/3QnGtycGiv4C4qQLS8VvYKmfzqtx1v4Eoz5gMcH4BMRMTutw8K7WQz335oj1WxHzexXYW8x8DYmVp5ps1858mQdL?cluster=devnet)
