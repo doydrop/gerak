@@ -3,8 +3,9 @@
 // req/res objects — no real server, no real CoinGecko calls, no real scan.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   createHandler,
@@ -158,6 +159,134 @@ describe("POST /api/scan", () => {
       mockReq("/api/scan", "POST", { "x-scan-token": "anything" }),
     );
     assert.equal(res.status, 403);
+  });
+});
+
+describe("GET /api/memo in live mode reads packs on disk", () => {
+  // Two packs with the same symbol ("Jesus") and different mints, written
+  // to a temp packs dir: an older pack (-26.8%) and a newer pack
+  // (+2402.2%). The detection times are relative to now (2h and 1h ago)
+  // so the test does not rot: both are inside the last 24h, which the
+  // Pulse test below relies on. getLiveState().packs holds only the
+  // newest pack — the latest scan's new packs. That is the bug: /api/memo
+  // used to search only that in-memory list, so a brief from an older
+  // pack on disk (listed in the Live feed, which reads the disk) could
+  // not be published ("Could not load the memo.").
+  function makePacksDir(): { dir: string; mintOld: string; mintNew: string } {
+    const dir = mkdtempSync(join(tmpdir(), "gerak-packs-"));
+    const base = loadAllFixtures(resolve("fixtures"))[0];
+    const mintOld = "7xKXaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const mintNew = "9mQwbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const oldPack = structuredClone(base);
+    oldPack.event.mint = mintOld;
+    oldPack.event.symbol = "Jesus";
+    oldPack.event.triggerChangePct = -26.8;
+    oldPack.event.triggerWindow = "1h";
+    oldPack.event.detectedAtUtc = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    oldPack.event.detectedAtWib = "2h ago";
+    const newPack = structuredClone(base);
+    newPack.event.mint = mintNew;
+    newPack.event.symbol = "Jesus";
+    newPack.event.triggerChangePct = 2402.2;
+    newPack.event.triggerWindow = "1h";
+    newPack.event.detectedAtUtc = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
+    newPack.event.detectedAtWib = "1h ago";
+    writeFileSync(join(dir, "jesus-old.json"), JSON.stringify(oldPack));
+    writeFileSync(join(dir, "jesus-new.json"), JSON.stringify(newPack));
+    return { dir, mintOld, mintNew };
+  }
+
+  function liveOptsWithOnlyNewest(dir: string, newest: unknown): AppOptions {
+    return demoOpts({
+      live: true,
+      mode: "live",
+      packsDir: dir,
+      getLiveState: () => ({
+        packs: [newest as never],
+        liveCalls: 0,
+        lastScanAt: "2026-12-09T01:00:00Z",
+        lastScanError: null,
+        lastScanStats: null,
+        mapCandidates: [],
+        categoryChanges: {},
+      }),
+    });
+  }
+
+  it("a brief from an older pack on disk returns 200 from /api/memo/<mint>", async () => {
+    const { dir, mintOld, mintNew } = makePacksDir();
+    try {
+      const newest = JSON.parse(readFileSync(join(dir, "jesus-new.json"), "utf-8"));
+      const handler = createHandler(liveOptsWithOnlyNewest(dir, newest));
+      // The older pack is NOT in getLiveState().packs — only on disk.
+      const res = await call(handler, mockReq(`/api/memo/${mintOld}`));
+      assert.equal(res.status, 200, "the older brief's memo is findable on disk");
+      const body = JSON.parse(res.body);
+      assert.ok(body.memo.includes("Jesus"), "the memo is for Jesus");
+      assert.ok(body.memo.includes("-26.8%"), "the memo is the OLD pack's (-26.8%), not the new one's");
+      // The newer pack still works too.
+      const resNew = await call(handler, mockReq(`/api/memo/${mintNew}`));
+      assert.equal(resNew.status, 200);
+      assert.ok(JSON.parse(resNew.body).memo.includes("+2402.2%"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("two packs with the same symbol and different mints return the right memo for each mint", async () => {
+    const { dir, mintOld, mintNew } = makePacksDir();
+    try {
+      const newest = JSON.parse(readFileSync(join(dir, "jesus-new.json"), "utf-8"));
+      const handler = createHandler(liveOptsWithOnlyNewest(dir, newest));
+      const oldRes = await call(handler, mockReq(`/api/memo/${mintOld}`));
+      const newRes = await call(handler, mockReq(`/api/memo/${mintNew}`));
+      assert.equal(oldRes.status, 200);
+      assert.equal(newRes.status, 200);
+      const oldMemo = JSON.parse(oldRes.body).memo as string;
+      const newMemo = JSON.parse(newRes.body).memo as string;
+      assert.notEqual(oldMemo, newMemo, "the two mints have different memos");
+      assert.ok(oldMemo.includes("-26.8%"), "mint A gets mint A's memo");
+      assert.ok(newMemo.includes("+2402.2%"), "mint B gets mint B's memo");
+      // A symbol lookup still works as a fallback (newest Jesus first).
+      const symRes = await call(handler, mockReq("/api/memo/Jesus"));
+      assert.equal(symRes.status, 200);
+      assert.ok(JSON.parse(symRes.body).memo.includes("+2402.2%"), "symbol fallback finds the newest pack");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a restart does not empty Pulse: /api/pulse uses the last 24h on disk", async () => {
+    const { dir } = makePacksDir();
+    try {
+      // getLiveState().packs is EMPTY (a restart: no scan has run yet),
+      // but the packs on disk are from the last 24h.
+      const handler = createHandler(
+        demoOpts({
+          live: true,
+          mode: "live",
+          packsDir: dir,
+          getLiveState: () => ({
+            packs: [],
+            liveCalls: 0,
+            lastScanAt: null,
+            lastScanError: null,
+            lastScanStats: null,
+            mapCandidates: [],
+            categoryChanges: {},
+          }),
+        }),
+      );
+      const res = await call(handler, mockReq("/api/pulse"));
+      assert.equal(res.status, 200);
+      const body = JSON.parse(res.body);
+      assert.ok(Array.isArray(body.rows), "Pulse returns rows");
+      assert.ok(body.rows.length > 0, "Pulse is not empty after a restart");
+      // The rows are from the packs on disk (Jesus, the newest pack).
+      assert.ok(body.rows.some((r: { symbol: string }) => r.symbol.startsWith("Jesus")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

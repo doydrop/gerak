@@ -167,8 +167,14 @@ function sparkline(changesPct, triggerChangePct) {
   ]);
   const line = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
   const area = `${line} L${coords[coords.length - 1][0]},${H} L${coords[0][0]},${H} Z`;
+  // The edge labels are anchored inward so they are not clipped by the
+  // SVG edge: the first ("24h") starts at the left edge, the last
+  // ("now") ends at the right edge; middle labels stay centered.
   const labels = pts
-    .map((p, i) => `<text x="${coords[i][0]}" y="${H - 2}" text-anchor="middle" font-size="9" fill="var(--faint)">${p.label}</text>`)
+    .map((p, i) => {
+      const anchor = i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle";
+      return `<text x="${coords[i][0]}" y="${H - 2}" text-anchor="${anchor}" font-size="9" fill="var(--faint)">${p.label}</text>`;
+    })
     .join("");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", "100%");
@@ -205,7 +211,7 @@ const MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 
 /**
  * The memo preview / publish panel. On click it fetches the exact memo
- * from /api/memo/:symbol and shows it. In demo mode that is all it does —
+ * from /api/memo/:mint (symbol as a fallback) and shows it. In demo mode that is all it does —
  * it never connects a wallet. In live mode it also offers "Connect wallet
  * & sign": the browser builds a legacy Transaction with exactly ONE
  * instruction (the Memo program, the wallet as the only signer, no
@@ -217,7 +223,10 @@ async function showMemoPanel(panel, b, live) {
   panel.replaceChildren(el("div", "memo-loading", "Loading the memo…"));
   let memoData;
   try {
-    const r = await fetch(`/api/memo/${encodeURIComponent(b.symbol)}`);
+    // The memo is looked up by mint, not symbol: two tokens can share a
+    // symbol ("Jesus"), and a mint is exact. The server falls back to a
+    // symbol lookup for older clients.
+    const r = await fetch(`/api/memo/${encodeURIComponent(b.mint ?? b.symbol)}`);
     if (!r.ok) throw new Error(`memo ${r.status}`);
     memoData = await r.json();
   } catch {
@@ -231,6 +240,8 @@ async function showMemoPanel(panel, b, live) {
   panel.append(el("div", "memo-bytes", `${memoData.bytes} bytes · SPL Memo program`));
   if (!live) {
     panel.append(el("div", "memo-note", "Demo mode — this is a preview only. No wallet is connected and nothing is sent."));
+    // Bring the panel into view so the memo is visible without scrolling.
+    panel.scrollIntoView({ block: "nearest" });
     return;
   }
   const sign = el("button", "btn go", "Connect wallet & sign");
@@ -295,6 +306,9 @@ async function showMemoPanel(panel, b, live) {
     }
   });
   panel.append(sign, status);
+  // Bring the panel into view so "Connect wallet & sign" and its status
+  // line are visible without scrolling.
+  panel.scrollIntoView({ block: "nearest" });
 }
 
 function renderBrief(b, live) {

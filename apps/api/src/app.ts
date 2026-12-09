@@ -138,8 +138,17 @@ export function createHandler(opts: AppOptions): (req: IncomingMessage, res: Ser
     // scanner builds one pack per pool, so without this a token with 3
     // pools shows up 3 times. A symbol shared by two mints gets a short
     // mint suffix ("Jesus · 7xKX…").
+    // Packs from the last 24h on disk, not just the latest scan's new
+    // packs: after a restart the in-memory state is empty until the first
+    // scan finishes, but the packs on disk are still today's top five.
+    // (The Pulse page does the same filter client-side over /api/briefs.)
+    const now = Date.now();
+    const recent = loadLivePacks(opts.packsDir).filter((p) => {
+      const t = Date.parse(p.event.detectedAtUtc);
+      return Number.isFinite(t) && now - t <= 24 * 60 * 60 * 1000;
+    });
     const byMint = new Map<string, EvidencePack>();
-    for (const p of opts.getLiveState().packs) {
+    for (const p of recent) {
       const prev = byMint.get(p.event.mint);
       const liq = (x: EvidencePack) =>
         Number.isFinite(x.liquidity.reserveUsd) ? x.liquidity.reserveUsd : x.liquidity.volumeUsdH24 ?? 0;
@@ -175,8 +184,17 @@ export function createHandler(opts: AppOptions): (req: IncomingMessage, res: Ser
 
   function findPack(key: string): EvidencePack | undefined {
     const k = key.toLowerCase();
-    return currentPacks().find(
-      (p) => p.event.symbol.toLowerCase() === k || p.event.mint.toLowerCase() === k,
+    // Live: every pack on disk (newest first), not just the latest scan's
+    // new packs — the Live feed lists every brief ever built
+    // (/api/briefs reads the same source), so the memo for an older brief
+    // must be findable too. After a restart the in-memory state is empty
+    // until the first scan finishes, but the packs on disk are still there.
+    // A mint is exact: prefer it over a symbol, so two tokens called
+    // "Jesus" never collide. A symbol is the fallback (older clients).
+    const pool = LIVE ? loadLivePacks(opts.packsDir) : opts.fixturePacks;
+    return (
+      pool.find((p) => p.event.mint.toLowerCase() === k) ??
+      pool.find((p) => p.event.symbol.toLowerCase() === k)
     );
   }
 
@@ -268,11 +286,8 @@ export function createHandler(opts: AppOptions): (req: IncomingMessage, res: Ser
       }
       const packMatch = path.match(/^\/api\/packs\/([A-Za-z0-9]+)$/);
       if (packMatch) {
-        const key = packMatch[1].toLowerCase();
-        const pool = LIVE ? loadLivePacks(opts.packsDir) : opts.fixturePacks;
-        const found = pool.find(
-          (p) => p.event.symbol.toLowerCase() === key || p.event.mint.toLowerCase() === key,
-        );
+        // Same source and mint-first lookup as /api/memo (findPack).
+        const found = findPack(packMatch[1]);
         if (!found)
           return sendJson(res, 404, {
             ok: false,

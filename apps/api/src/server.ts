@@ -88,7 +88,7 @@ async function runScan(): Promise<void> {
     liveMapCandidates = res.mapCandidates;
     liveCategoryChanges = res.categoryChanges;
     console.log(
-      `GERAK live scan: ${res.briefs.length} new briefs (${res.discovered} candidates, ${res.liveCalls} API calls, ${(res.durationMs / 1000).toFixed(1)}s).`,
+      `GERAK live scan: ${res.briefs.length} new brief${res.briefs.length === 1 ? "" : "s"} (${res.discovered} candidates, ${res.liveCalls} API calls, ${(res.durationMs / 1000).toFixed(1)}s).`,
     );
     for (const s of res.skipped) console.log(`  skip ${s.symbol}: ${s.reason}`);
   } catch (err) {
