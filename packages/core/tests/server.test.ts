@@ -13,6 +13,7 @@ import {
   MEMO_MAX_BYTES,
   type AppOptions,
 } from "../../../apps/api/src/app.js";
+import { readServerConfig } from "../../../apps/api/src/env.js";
 import { startPoller } from "../../../apps/api/src/poller.js";
 import { loadAllFixtures } from "../src/index.js";
 
@@ -284,6 +285,95 @@ describe("GET /api/memo in live mode reads packs on disk", () => {
       assert.ok(body.rows.length > 0, "Pulse is not empty after a restart");
       // The rows are from the packs on disk (Jesus, the newest pack).
       assert.ok(body.rows.some((r: { symbol: string }) => r.symbol.startsWith("Jesus")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("readServerConfig + /api/solana/blockhash", () => {
+  // The bug: SOLANA_CLUSTER (and PORT, HOST, GERAK_POLL_MS,
+  // GERAK_SCAN_TOKEN, SOLANA_RPC_URL) were read at module top in
+  // server.ts, but loadEnvFile ran later inside main() — so .env values
+  // were ignored. A devnet test got a mainnet blockhash and Phantom
+  // blocked the memo tx. readServerConfig loads .env FIRST, before any
+  // env read, so the .env cluster reaches the blockhash endpoint.
+  const ENV_KEYS = ["SOLANA_CLUSTER", "SOLANA_RPC_URL", "PORT", "HOST", "GERAK_POLL_MS", "GERAK_SCAN_TOKEN"];
+
+  function withCleanEnv<T>(fn: () => T): T {
+    const saved = new Map<string, string | undefined>();
+    for (const k of ENV_KEYS) {
+      saved.set(k, process.env[k]);
+      delete process.env[k];
+    }
+    try {
+      return fn();
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
+
+  it("SOLANA_CLUSTER from .env reaches /api/solana/blockhash", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gerak-env-"));
+    try {
+      writeFileSync(
+        join(dir, ".env"),
+        "SOLANA_CLUSTER=devnet\nSOLANA_RPC_URL=https://api.devnet.solana.com\n",
+      );
+      const cfg = withCleanEnv(() => readServerConfig(dir));
+      assert.equal(cfg.solanaCluster, "devnet", ".env cluster is read");
+      assert.equal(cfg.solanaRpcUrl, "https://api.devnet.solana.com", ".env RPC URL is read");
+      // The cluster flows to the blockhash endpoint, which is what the
+      // browser uses to build the memo transaction.
+      const handler = createHandler(
+        demoOpts({
+          solanaCluster: cfg.solanaCluster,
+          getBlockhash: async () => ({
+            blockhash: "11111111111111111111111111111111",
+            lastValidBlockHeight: 1,
+          }),
+        }),
+      );
+      const res = await call(handler, mockReq("/api/solana/blockhash"));
+      assert.equal(res.status, 200);
+      const body = JSON.parse(res.body);
+      assert.equal(body.cluster, "devnet", "the endpoint reports the .env cluster, not mainnet-beta");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("without .env the defaults stay mainnet-beta", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gerak-env-"));
+    try {
+      const cfg = withCleanEnv(() => readServerConfig(dir));
+      assert.equal(cfg.solanaCluster, "mainnet-beta");
+      assert.equal(cfg.solanaRpcUrl, "https://api.mainnet-beta.solana.com");
+      assert.equal(cfg.port, 3000);
+      assert.equal(cfg.host, "127.0.0.1");
+      assert.equal(cfg.pollMs, 300000);
+      assert.equal(cfg.scanToken, null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a real env var wins over .env", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gerak-env-"));
+    try {
+      writeFileSync(join(dir, ".env"), "SOLANA_CLUSTER=devnet\n");
+      const saved = process.env.SOLANA_CLUSTER;
+      process.env.SOLANA_CLUSTER = "mainnet-beta";
+      try {
+        const cfg = readServerConfig(dir);
+        assert.equal(cfg.solanaCluster, "mainnet-beta", "the real env var is not overwritten by .env");
+      } finally {
+        if (saved === undefined) delete process.env.SOLANA_CLUSTER;
+        else process.env.SOLANA_CLUSTER = saved;
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

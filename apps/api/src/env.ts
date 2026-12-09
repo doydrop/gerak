@@ -31,3 +31,34 @@ export function coingeckoApiKey(): string | null {
   const v = process.env.COINGECKO_API_KEY;
   return v && v.trim() !== "" ? v : null;
 }
+
+// Server config, read AFTER the .env file is loaded: the values in .env
+// (SOLANA_RPC_URL, SOLANA_CLUSTER, PORT, HOST, GERAK_POLL_MS,
+// GERAK_SCAN_TOKEN) must reach the server. Reading them before
+// loadEnvFile runs meant .env was silently ignored — a devnet test got a
+// mainnet blockhash and Phantom blocked the memo tx. loadEnvFile only
+// sets keys not already in the real environment, so a real env var still
+// wins over .env.
+export function readServerConfig(envDir: string): {
+  port: number;
+  host: string;
+  pollMs: number;
+  scanToken: string | null;
+  solanaRpcUrl: string;
+  solanaCluster: string;
+} {
+  loadEnvFile(envDir);
+  return {
+    port: Number(process.env.PORT ?? 3000),
+    host: process.env.HOST ?? "127.0.0.1",
+    // Poll interval in ms (default 5 minutes). 0 = no polling, scan once.
+    pollMs: Number(process.env.GERAK_POLL_MS ?? 300000),
+    // Scan token: POST /api/scan needs this value in the x-scan-token
+    // header. Unset (or empty) = the endpoint stays closed.
+    scanToken: process.env.GERAK_SCAN_TOKEN?.trim()
+      ? process.env.GERAK_SCAN_TOKEN
+      : null,
+    solanaRpcUrl: process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com",
+    solanaCluster: process.env.SOLANA_CLUSTER ?? "mainnet-beta",
+  };
+}

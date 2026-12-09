@@ -20,7 +20,7 @@ import {
   type EvidencePack,
   type MapCandidate,
 } from "@gerak/core";
-import { loadEnvFile, coingeckoApiKey } from "./env.js";
+import { coingeckoApiKey, readServerConfig } from "./env.js";
 import { createHandler, fetchBlockhash } from "./app.js";
 import { startPoller } from "./poller.js";
 
@@ -29,20 +29,23 @@ const WEB_DIR = resolve(__dirname, "../../web");
 const FIXTURES_DIR = resolve(__dirname, "../../../fixtures");
 const ROOT_DIR = resolve(__dirname, "../../..");
 
+// The .env file is loaded FIRST, before any process.env read below: the
+// values in .env (SOLANA_RPC_URL, SOLANA_CLUSTER, PORT, HOST,
+// GERAK_POLL_MS, GERAK_SCAN_TOKEN) must reach the server. Reading them at
+// module top before loadEnvFile ran meant .env was silently ignored — a
+// devnet test got a mainnet blockhash and Phantom blocked the memo tx.
+// (readServerConfig lives in env.ts so it is importable without starting
+// the server.)
+const CFG = readServerConfig(ROOT_DIR);
+const PORT = CFG.port;
+const HOST = CFG.host;
 const args = new Set(process.argv.slice(2));
-const PORT = Number(process.env.PORT ?? 3000);
-const HOST = process.env.HOST ?? "127.0.0.1";
 const LIVE = args.has("--live");
 const MODE = LIVE ? "live" : args.has("--demo") ? "demo" : "dry-run";
-// Poll interval in ms (default 5 minutes). 0 = no polling, scan once.
-const POLL_MS = Number(process.env.GERAK_POLL_MS ?? 300000);
-// Scan token: POST /api/scan needs this value in the x-scan-token header.
-// Unset (or empty) = the endpoint stays closed.
-const SCAN_TOKEN = process.env.GERAK_SCAN_TOKEN?.trim()
-  ? process.env.GERAK_SCAN_TOKEN
-  : null;
-const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
-const SOLANA_CLUSTER = process.env.SOLANA_CLUSTER ?? "mainnet-beta";
+const POLL_MS = CFG.pollMs;
+const SCAN_TOKEN = CFG.scanToken;
+const SOLANA_RPC_URL = CFG.solanaRpcUrl;
+const SOLANA_CLUSTER = CFG.solanaCluster;
 
 const fixturePacks = loadAllFixtures(FIXTURES_DIR);
 const pulseFixture = JSON.parse(readFileSync(join(FIXTURES_DIR, "pulse-top5.json"), "utf-8"));
@@ -102,7 +105,8 @@ async function runScan(): Promise<void> {
 
 async function main(): Promise<void> {
   if (LIVE) {
-    loadEnvFile(ROOT_DIR);
+    // .env was already loaded at module top (readServerConfig), before any
+    // env read — so the CoinGecko key from .env is visible here.
     const apiKey = coingeckoApiKey();
     if (!apiKey) {
       console.error(
