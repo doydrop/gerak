@@ -71,6 +71,8 @@
 </div>
 <script type="module">
 import { fmtUsd, fmtPrice, chipClassFor } from "./bubble.js";
+import { dedupeByMint } from "./pulse-rows.js";
+import { windowPricePoints } from "./chart-points.js";
 
 const feedList = document.getElementById("feedList");
 const feedFoot = document.getElementById("feedFoot");
@@ -101,6 +103,26 @@ function fmtDateWib(iso) {
   }).format(new Date(iso)) + " WIB";
 }
 
+/**
+ * The time of a brief in the feed. A brief from today shows just the
+ * time ("15:02"); a brief from another day shows date + time
+ * ("Dec 8 · 15:02 WIB"), so a stale brief never looks like today's.
+ * "Today" is measured in WIB.
+ */
+function fmtBriefTimeWib(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const dayFmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric",
+  });
+  const today = dayFmt.format(new Date());
+  if (dayFmt.format(d) === today) return fmtTimeWib(iso);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta", day: "numeric", month: "short",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(d) + " WIB";
+}
+
 function confChip(conf) {
   return conf === "High" ? "ok" : conf === "Medium" ? "med" : "low";
 }
@@ -122,25 +144,32 @@ function parseBullet(text) {
 }
 
 function sparkline(changesPct, triggerChangePct) {
-  // Honest sparkline: the pack's own window changes (24h -> 5m), not a
-  // price series. Only drawn when 2+ windows exist.
-  const pts = [];
-  for (const k of ["h24", "h6", "h1", "m5"]) {
-    if (changesPct[k] !== undefined) pts.push(changesPct[k]);
-  }
+  // Honest sparkline: the pack's window changes, reconstructed as an
+  // implied price line (100 = now) so the shape matches the sign of the
+  // move — a positive trigger rises, a negative trigger falls. Points are
+  // oldest to newest (24h -> 6h -> 1h -> 5m, whatever the pack has, plus
+  // "now"), each labeled on the x-axis. Only drawn when 2+ points exist.
+  const pts = windowPricePoints(changesPct ?? {});
   if (pts.length < 2) return null;
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
+  const values = pts.map((p) => p.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
   const span = max - min || 1;
   const W = 700;
   const H = 72;
-  const coords = pts.map((v, i) => [
-    Math.round((i * W) / (pts.length - 1)),
+  const padL = 6;
+  const padR = 6;
+  const innerW = W - padL - padR;
+  const coords = pts.map((p, i) => [
+    Math.round(padL + (i * innerW) / (pts.length - 1)),
     // Keep the line below the label row (labels sit at top:4px, ~8px text).
-    Math.round(64 - ((v - min) / span) * 44),
+    Math.round(58 - ((p.value - min) / span) * 40),
   ]);
   const line = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
-  const area = `${line} L${W},${H} L0,${H} Z`;
+  const area = `${line} L${coords[coords.length - 1][0]},${H} L${coords[0][0]},${H} Z`;
+  const labels = pts
+    .map((p, i) => `<text x="${coords[i][0]}" y="${H - 2}" text-anchor="middle" font-size="9" fill="var(--faint)">${p.label}</text>`)
+    .join("");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", "100%");
   svg.setAttribute("height", "72");
@@ -152,7 +181,8 @@ function sparkline(changesPct, triggerChangePct) {
       <linearGradient id="lV4" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ff4fd8"/><stop offset="55%" stop-color="#5ee6a8"/><stop offset="100%" stop-color="#c026d3"/></linearGradient>
     </defs>
     <path d="${area}" fill="url(#gV4)"/>
-    <path d="${line}" fill="none" stroke="url(#lV4)" stroke-width="2.2"/>`;
+    <path d="${line}" fill="none" stroke="url(#lV4)" stroke-width="2.2"/>
+    ${labels}`;
   return svg;
 }
 
@@ -296,7 +326,7 @@ function renderBrief(b, live) {
   stats.append(
     stat("1h volume", b.liquidity?.volumeUsdH1 !== undefined ? fmtUsd(b.liquidity.volumeUsdH1) : "—"),
     stat("Liquidity", fmtUsd(b.liquidity?.reserveUsd ?? 0)),
-    stat("1h flow", b.liquidity?.txnsH1 ? `${b.liquidity.txnsH1.buys} / ${b.liquidity.txnsH1.sells}` : "—"),
+    stat("1h buys / sells", b.liquidity?.txnsH1 ? `${b.liquidity.txnsH1.buys} / ${b.liquidity.txnsH1.sells}` : "—"),
     stat("Confidence", b.confidence, b.confidence === "Low" ? "dn" : "up"),
   );
 
@@ -330,8 +360,12 @@ function renderBrief(b, live) {
 }
 
 function renderFeed(briefs, live, scanTime) {
+  // One row per mint (the same brief Pulse shows), so the % in the feed
+  // and the % in Pulse always match for the same token. The input order
+  // (newest first) is preserved.
+  const feed = dedupeByMint(briefs);
   feedList.replaceChildren();
-  briefs.forEach((b, i) => {
+  feed.forEach((b, i) => {
     const a = el("a", "listing" + (i === 0 ? " sel" : ""));
     a.href = "#";
     a.addEventListener("click", (e) => {
@@ -345,7 +379,7 @@ function renderFeed(briefs, live, scanTime) {
     left.append(el("div", "pair", `${b.pair} · ${fmtPrice(b.priceUsd)}`));
     const right = el("div");
     right.append(el("div", "chg " + (b.changePct >= 0 ? "up" : "dn"), signedPct(b.changePct)));
-    right.append(el("span", "win", `${b.window} · ${fmtTimeWib(b.detectedAtUtc)}`));
+    right.append(el("span", "win", `${b.window} · ${fmtBriefTimeWib(b.detectedAtUtc)}`));
     const meta = el("div", "meta");
     meta.append(el("span", "chip " + confChip(b.confidence), b.confidence));
     meta.append(el("span", "chip " + chipClassFor(b.label), b.label));
@@ -353,8 +387,8 @@ function renderFeed(briefs, live, scanTime) {
     feedList.appendChild(a);
   });
   feedFoot.textContent = live && scanTime
-    ? `Last scan ${fmtTimeWib(scanTime)} WIB · ${briefs.length} briefs · Agent never signs or spends.`
-    : `Example data · ${briefs.length} briefs · Agent never signs or spends.`;
+    ? `Last scan ${fmtTimeWib(scanTime)} WIB · ${feed.length} briefs · Agent never signs or spends.`
+    : `Example data · ${feed.length} briefs · Agent never signs or spends.`;
 }
 
 fetch("/api/briefs")

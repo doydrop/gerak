@@ -171,6 +171,26 @@ function fitStage(stageH) {
   stage.dataset.stageH = String(stageH);
 }
 
+/**
+ * Fit a sector title into at most 2 lines. The title wraps only at word
+ * boundaries and never shows an ellipsis (see styles.css), so a name
+ * that still needs more than 2 lines is fitted by shrinking its font
+ * (10px -> 8px, the smallest readable size here). The measurement uses
+ * scrollHeight vs the 2-line cap (line-height 1.25); the scaler's
+ * transform does not affect layout measurements.
+ */
+function fitSectorTitle(nameEl) {
+  const lineHeight = 1.25;
+  const maxH = 2 * lineHeight; // in em
+  let size = 10;
+  nameEl.style.fontSize = size + "px";
+  // scrollHeight is in px; the em cap is size * maxH px.
+  while (size > 8 && nameEl.scrollHeight > size * maxH + 0.5) {
+    size -= 0.5;
+    nameEl.style.fontSize = size + "px";
+  }
+}
+
 window.addEventListener("resize", () => {
   const h = Number(stage.dataset.stageH ?? STAGE_H);
   if (scaler.children.length) fitStage(h);
@@ -365,6 +385,10 @@ function render(data) {
     if (more > 0) gl.append(el("span", "chip low", `+${more} more`));
     padEl.appendChild(gl);
     scaler.appendChild(padEl);
+    // Shrink the sector title's font (10px -> 8px) if it still needs more
+    // than 2 lines: it wraps only at word boundaries and never shows an
+    // ellipsis, so fitting is done by the font, not by truncating.
+    fitSectorTitle(name);
     tiles.forEach((t, i) => allPlaced.push({ tile: t, pos: placed[i] }));
   }
   for (const item of allPlaced) {

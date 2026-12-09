@@ -4,12 +4,27 @@ export interface PulseBriefLike {
   mint?: string;
   symbol?: string;
   changePct?: number;
+  detectedAtUtc?: string;
   liquidity?: { reserveUsd?: number; volumeUsdH24?: number };
   [key: string]: unknown;
 }
 
 export type PulseRow = PulseBriefLike & { displaySymbol: string };
 
+/** Milliseconds in 24 hours. Pulse is "today's top five". */
+export const PULSE_MAX_AGE_MS: number;
+
 export function briefLiquidity(b: PulseBriefLike | null | undefined): number;
 export function mintSuffix(mint: string | null | undefined): string;
-export function dedupePulseRows(briefs: PulseBriefLike[] | null | undefined, limit?: number): PulseRow[];
+export function isFreshForPulse(
+  b: PulseBriefLike | null | undefined,
+  nowMs?: number,
+  maxAgeMs?: number,
+): boolean;
+/** One brief per mint (highest-liquidity pool wins), input order kept. */
+export function dedupeByMint(briefs: PulseBriefLike[] | null | undefined): PulseBriefLike[];
+export function dedupePulseRows(
+  briefs: PulseBriefLike[] | null | undefined,
+  limit?: number,
+  opts?: { nowMs?: number; maxAgeMs?: number },
+): PulseRow[];

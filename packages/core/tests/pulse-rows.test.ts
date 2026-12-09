@@ -5,7 +5,7 @@
 // mints that share a symbol with a short mint suffix.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dedupePulseRows, briefLiquidity, mintSuffix } from "../../../apps/web/pulse-rows.js";
+import { dedupePulseRows, dedupeByMint, briefLiquidity, mintSuffix } from "../../../apps/web/pulse-rows.js";
 
 function brief(over: Record<string, unknown>) {
   return {
@@ -95,5 +95,85 @@ describe("dedupePulseRows", () => {
     dedupePulseRows(input);
     assert.equal(input.length, 2);
     assert.equal("displaySymbol" in input[0], false);
+  });
+});
+
+describe("Pulse is today's top five: only briefs from the last 24h", () => {
+  // A fixed "now" so the test does not depend on the clock.
+  const now = Date.parse("2026-12-09T09:17:00+07:00"); // Dec 9, 02:17 UTC
+  const recent = "2026-12-09T01:00:00Z"; // 08:00 WIB, 1h ago
+  const old = "2026-12-07T08:02:00Z"; // Dec 7, 15:02 WIB — 42h ago
+
+  it("a brief from two days ago is dropped, even when its |%| is the largest", () => {
+    const rows = dedupePulseRows(
+      [
+        // Newest first, as /api/briefs returns them.
+        brief({ mint: "JesusMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "Jesus", changePct: 2402.2, detectedAtUtc: recent, liquidity: { reserveUsd: 500_000, volumeUsdH24: 10_000 } }),
+        brief({ mint: "JesusMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "Jesus", changePct: -26.8, detectedAtUtc: old, liquidity: { reserveUsd: 500_000, volumeUsdH24: 10_000 } }),
+        brief({ mint: "BonkMintBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", symbol: "BONK", changePct: -16.2, detectedAtUtc: recent }),
+      ],
+      5,
+      { nowMs: now },
+    );
+    // The Dec 7 Jesus (-26.8%) is stale: Pulse shows only the Dec 9 Jesus
+    // (+2402.2%), so Live and Pulse never disagree about Jesus.
+    const jesus = rows.filter((r) => r.symbol === "Jesus");
+    assert.equal(jesus.length, 1);
+    assert.equal(jesus[0].changePct, 2402.2);
+    assert.equal(jesus[0].detectedAtUtc, recent);
+  });
+
+  it("a brief exactly 24h old is kept; 24h + 1s is dropped", () => {
+    const edge = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+    const justOver = new Date(now - 24 * 60 * 60 * 1000 - 1000).toISOString();
+    const rows = dedupePulseRows(
+      [
+        brief({ mint: "EdgeMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "EDGE", changePct: 99, detectedAtUtc: edge }),
+        brief({ mint: "OverMintBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", symbol: "OVER", changePct: 98, detectedAtUtc: justOver }),
+      ],
+      5,
+      { nowMs: now },
+    );
+    assert.deepEqual(rows.map((r) => r.symbol), ["EDGE"]);
+  });
+
+  it("a brief without a detection time is kept (it cannot be aged)", () => {
+    const rows = dedupePulseRows(
+      [brief({ mint: "NoTimeMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "NOTIME", changePct: 5 })],
+      5,
+      { nowMs: now },
+    );
+    assert.equal(rows.length, 1);
+  });
+});
+
+describe("dedupeByMint (shared by Live and Pulse)", () => {
+  it("one brief per mint, highest-liquidity pool wins, newest-first order kept", () => {
+    const mintA = "7xKXaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const out = dedupeByMint([
+      brief({ mint: mintA, symbol: "Jesus", changePct: 2402.2, detectedAtUtc: "2026-12-09T01:00:00Z", liquidity: { reserveUsd: 50_000, volumeUsdH24: 10_000 } }),
+      brief({ mint: "BonkMintBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", symbol: "BONK", changePct: -16.2, detectedAtUtc: "2026-12-09T00:30:00Z" }),
+      brief({ mint: mintA, symbol: "Jesus", changePct: 1800.0, detectedAtUtc: "2026-12-08T08:02:00Z", liquidity: { reserveUsd: 500_000, volumeUsdH24: 20_000 } }),
+    ]);
+    assert.equal(out.length, 2, "one row per mint");
+    // Jesus sits where its mint first appeared (newest first), but the
+    // kept brief is the highest-liquidity pool (1800%, 500k reserve).
+    assert.equal(out[0].symbol, "Jesus");
+    assert.equal(out[0].changePct, 1800.0);
+    assert.equal(out[1].symbol, "BONK");
+  });
+
+  it("Live and Pulse show the same brief for the same mint, so the % matches", () => {
+    const input = [
+      brief({ mint: "JesusMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "Jesus", changePct: 2402.2, detectedAtUtc: "2026-12-09T01:00:00Z", liquidity: { reserveUsd: 500_000, volumeUsdH24: 10_000 } }),
+      brief({ mint: "JesusMintAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", symbol: "Jesus", changePct: -26.8, detectedAtUtc: "2026-12-08T08:02:00Z", liquidity: { reserveUsd: 400_000, volumeUsdH24: 10_000 } }),
+      brief({ mint: "BonkMintBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", symbol: "BONK", changePct: -16.2, detectedAtUtc: "2026-12-09T00:30:00Z" }),
+    ];
+    const live = dedupeByMint(input);
+    const pulse = dedupePulseRows(input, 5, { nowMs: Date.parse("2026-12-09T09:17:00+07:00") });
+    const liveJesus = live.find((b) => b.symbol === "Jesus");
+    const pulseJesus = pulse.find((b) => b.symbol === "Jesus");
+    assert.equal(liveJesus?.changePct, pulseJesus?.changePct, "the same mint shows the same % in Live and Pulse");
+    assert.equal(liveJesus?.changePct, 2402.2);
   });
 });

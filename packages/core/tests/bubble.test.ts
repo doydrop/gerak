@@ -686,11 +686,17 @@ describe("small bubbles never overlap big ones (live-scan review, 9 Dec)", () =>
     assert.ok(footprintGap({ ...small, ...corner }, big) >= BUBBLE_GAP_PX - 1e-6, "the corner clears the big bubble");
   });
 
-  it("sector title: full name in a title attribute, wraps to 2 lines", () => {
+  it("sector title: full name in a title attribute, wraps to 2 lines at word boundaries, never ellipsis", () => {
     const html = readFileSync(resolve("apps", "web", "map.html"), "utf-8");
     assert.ok(html.includes("name.title = g.name"), "map.html sets the full name as a title attribute");
+    assert.ok(html.includes("fitSectorTitle(name)"), "map.html shrinks the title font when it needs more than 2 lines");
     const css = readFileSync(resolve("apps", "web", "styles.css"), "utf-8");
-    assert.ok(css.includes("-webkit-line-clamp:2"), "sector name clamps to 2 lines");
-    assert.ok(!/\.grp \.gl span:first-child\{[^}]*text-overflow:ellipsis/.test(css), "no more single-line ellipsis truncation");
+    // The 2-line cap is max-height (2.5em at line-height 1.25), not
+    // -webkit-line-clamp (which adds an ellipsis) and not a single-line
+    // ellipsis truncation.
+    assert.ok(css.includes("max-height:2.5em"), "sector name is capped at 2 lines");
+    assert.ok(!css.includes("-webkit-line-clamp"), "no line-clamp: it would add an ellipsis");
+    assert.ok(!/\.grp \.gl span:first-child\{[^}]*text-overflow:ellipsis/.test(css), "no ellipsis truncation");
+    assert.ok(!/\.grp \.gl span:first-child\{[^}]*overflow-wrap:break-word/.test(css), "no break-word: a word must never split mid-word (no 'INFRASTRUCTU RE')");
   });
 });
