@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Pulse</title>
 <link rel="stylesheet" href="styles.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0710'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='%23ff4fd8' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E"/>
 </head>
 <body class="app-page">
 <div class="app">
@@ -42,12 +43,12 @@
             <div class="prows" id="pulseRows">
               <div class="prow"><div class="tk">ORBIT</div><div class="pc up">+22.0%</div><div class="why">Unknown — thin supporting data, no matched category</div><div class="fn">24h [1]</div></div>
               <div class="prow"><div class="tk">PIXEL</div><div class="pc up">+18.4%</div><div class="why">New pool opened 6h ago · sector did not follow</div><div class="fn">1h [1][3][2]</div></div>
-              <div class="prow"><div class="tk">BONK</div><div class="pc dn">−16.2%</div><div class="why">Sector rotation · Solana Meme −2.1% (24h)</div><div class="fn">6h [1][2]</div></div>
-              <div class="prow"><div class="tk">POPCAT</div><div class="pc dn">−4.1%</div><div class="why">Sector rotation · same category softer</div><div class="fn">24h [1][2]</div></div>
+              <div class="prow"><div class="tk">BONK</div><div class="pc dn">−16.2%</div><div class="why">Unknown — Solana Meme −2.1% (24h), below the 3% sector bar</div><div class="fn">6h [1][2]</div></div>
+              <div class="prow"><div class="tk">POPCAT</div><div class="pc dn">−4.1%</div><div class="why">Unknown — Solana Meme −2.1% (24h), below the 3% sector bar</div><div class="fn">24h [1][2]</div></div>
               <div class="prow"><div class="tk">RENDER</div><div class="pc up">+3.8%</div><div class="why">Unknown — AI sector only +1.4%, no news in range</div><div class="fn">24h [1][2][4]</div></div>
             </div>
             <div class="pfoot">
-              <div>Data provided by CoinGecko · On-chain data provided by GeckoTerminal</div>
+              <div>Data provided by <a href="https://www.coingecko.com/en/api?utm_source=gerak">CoinGecko</a> · On-chain data provided by <a href="https://www.geckoterminal.com/?utm_source=gerak">GeckoTerminal</a></div>
               <div>Built on Solana · Long Tail Hackathon</div>
             </div>
           </div>
@@ -57,16 +58,17 @@
         <div class="hd"><h2>Daily Pulse</h2><span>1200 × 675</span></div>
         <p>A 16:9 card of today’s top five Solana moves, each with an official cause label and citation marks. Rendered locally from the same evidence packs as Live.</p>
         <p style="color:var(--st-yt);font-size:11px">GERAK never posts this. You copy or download, then paste it yourself if you want.</p>
-        <span class="btn go">Download PNG</span>
-        <span class="btn cg">Copy image</span>
-        <span class="btn">Copy caption</span>
+        <button type="button" class="btn go" id="btnDownload">Download PNG</button>
+        <button type="button" class="btn cg" id="btnCopyImg">Copy image</button>
+        <button type="button" class="btn" id="btnCopyCaption">Copy caption</button>
+        <p style="font-size:11px;color:var(--muted);min-height:14px" id="pulseStatus"></p>
         <p style="font-size:10px;color:var(--faint);margin-top:auto" id="pulseNote">Fixture sample shown. In a live run the five rows come only from movers that passed the liquidity floor. Empty slots stay empty — they are not invented.</p>
       </aside>
     </div>
 
   </div>
   <footer class="foot">
-    <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
+    <div>Data provided by <a href="https://www.coingecko.com/en/api?utm_source=gerak"><b>CoinGecko</b></a> · On-chain data provided by <a href="https://www.geckoterminal.com/?utm_source=gerak"><b>GeckoTerminal</b></a></div>
     <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
@@ -170,12 +172,234 @@ function renderEmpty(scanTime) {
   pulseRows.appendChild(row);
 }
 
+// --- Pulse card export (Download PNG / Copy image / Copy caption) ---
+// The 1200x675 card is drawn on a canvas from the page's own rows, so the
+// export matches what is on screen in demo and in live mode. No server
+// call, no posting — GERAK never posts this for you.
+// scanTime is null in demo mode (the current time is shown instead).
+
+let scanTime = null;
+
+const btnDownload = document.getElementById("btnDownload");
+const btnCopyImg = document.getElementById("btnCopyImg");
+const btnCopyCaption = document.getElementById("btnCopyCaption");
+const pulseStatus = document.getElementById("pulseStatus");
+
+function setStatus(msg, ok) {
+  pulseStatus.textContent = msg;
+  pulseStatus.style.color = ok ? "#5ee6a8" : "#ff5c7a";
+}
+
+/** The date lines on the card: day, time, and the live/fixture tag. */
+function pulseDateLines() {
+  const now = new Date().toISOString();
+  if (scanTime) {
+    return [fmtDayWib(scanTime), `${fmtTimeWib(scanTime)} WIB · live scan`, "Live data · latest scan"];
+  }
+  return [fmtDayWib(now), `${fmtTimeWib(now)} WIB · fixture sample`, "Example data · not a live run"];
+}
+
+/** The rows on screen, as data: { symbol, change, up, why, fn } or { msg }. */
+function pulseCardRows() {
+  const rows = [];
+  for (const row of pulseRows.querySelectorAll(".prow")) {
+    const tk = row.querySelector(".tk");
+    const pc = row.querySelector(".pc");
+    const why = row.querySelector(".why");
+    const fn = row.querySelector(".fn");
+    if (tk && pc) {
+      rows.push({
+        symbol: tk.textContent.trim(),
+        change: pc.textContent.trim(),
+        up: pc.classList.contains("up"),
+        why: (why?.textContent ?? "").trim(),
+        fn: (fn?.textContent ?? "").trim(),
+      });
+    } else if (why) {
+      rows.push({ msg: why.textContent.trim() });
+    }
+  }
+  return rows;
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Draw the 1200x675 card exactly as it looks on the page. */
+function drawPulseCard() {
+  const W = 1200, H = 675;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  // Background: dark, with the pink top-left and purple bottom-right glows.
+  ctx.fillStyle = "#0b0710";
+  ctx.fillRect(0, 0, W, H);
+  let glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 660);
+  glow.addColorStop(0, "rgba(255,79,216,.4)");
+  glow.addColorStop(1, "rgba(255,79,216,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  glow = ctx.createRadialGradient(W, H, 0, W, H, 560);
+  glow.addColorStop(0, "rgba(192,38,211,.2)");
+  glow.addColorStop(1, "rgba(192,38,211,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  // Gradient border (the .pwrap frame).
+  const border = ctx.createLinearGradient(0, 0, W, H);
+  border.addColorStop(0, "#ff4fd8");
+  border.addColorStop(0.5, "#c026d3");
+  border.addColorStop(1, "#ff8be6");
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 2;
+  roundRectPath(ctx, 1, 1, W - 2, H - 2, 24);
+  ctx.stroke();
+  // Header.
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#ff4fd8";
+  ctx.font = "800 24px Archivo, Inter, sans-serif";
+  ctx.fillText("G E R A K", 30, 62);
+  ctx.fillStyle = "#f5f0f7";
+  ctx.font = "800 37px Archivo, Inter, sans-serif";
+  ctx.fillText("Daily Pulse", 30, 108);
+  ctx.fillStyle = "#9b8fa6";
+  ctx.font = "16px Inter, sans-serif";
+  ctx.fillText("Top 5 Solana moves · sourced, not guessed", 30, 136);
+  // Date, top right.
+  const [day, time, tag] = pulseDateLines();
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#9b8fa6";
+  ctx.font = "15px Inter, sans-serif";
+  ctx.fillText(day, W - 30, 56);
+  ctx.fillText(time, W - 30, 80);
+  ctx.fillStyle = scanTime ? "#5ee6a8" : "#ffb547";
+  ctx.fillText(tag, W - 30, 104);
+  ctx.textAlign = "left";
+  // Rows.
+  const rows = pulseCardRows();
+  const rowH = 78;
+  const rowGap = 8;
+  let y = 156;
+  for (const r of rows.slice(0, 5)) {
+    ctx.fillStyle = "rgba(255,255,255,.04)";
+    roundRectPath(ctx, 30, y, W - 60, rowH, 16);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,139,230,.12)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (r.msg) {
+      ctx.fillStyle = "#d9cfe2";
+      ctx.font = "16px Inter, sans-serif";
+      ctx.fillText(r.msg, 48, y + 46);
+    } else {
+      ctx.fillStyle = "#f5f0f7";
+      ctx.font = "800 21px Archivo, Inter, sans-serif";
+      ctx.fillText(r.symbol, 48, y + 47);
+      ctx.fillStyle = r.up ? "#5ee6a8" : "#ff5c7a";
+      ctx.font = "800 21px Archivo, Inter, sans-serif";
+      ctx.fillText(r.change, 168, y + 47);
+      ctx.fillStyle = "#d9cfe2";
+      ctx.font = "16px Inter, sans-serif";
+      ctx.fillText(r.why.slice(0, 78), 288, y + 47);
+      ctx.fillStyle = "#ff8be6";
+      ctx.font = "13px Inter, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(r.fn, W - 48, y + 47);
+      ctx.textAlign = "left";
+    }
+    y += rowH + rowGap;
+  }
+  // Footer.
+  ctx.fillStyle = "#9b8fa6";
+  ctx.font = "13px Inter, sans-serif";
+  ctx.fillText("Data provided by CoinGecko · On-chain data provided by GeckoTerminal", 30, H - 26);
+  ctx.textAlign = "right";
+  ctx.fillText("Built on Solana · Long Tail Hackathon", W - 30, H - 26);
+  ctx.textAlign = "left";
+  return canvas;
+}
+
+function pulseCaption() {
+  const [day, time] = pulseDateLines();
+  const lines = [`GERAK Daily Pulse — ${day} ${time}`];
+  pulseCardRows().slice(0, 5).forEach((r, i) => {
+    if (r.msg) lines.push(`${i + 1}. ${r.msg}`);
+    else lines.push(`${i + 1}. ${r.symbol} ${r.change} (${r.fn}) — ${r.why}`);
+  });
+  lines.push("Data: CoinGecko + GeckoTerminal. Not financial advice.");
+  return lines.join("\n");
+}
+
+function canvasBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("canvas is empty"))), "image/png");
+  });
+}
+
+btnDownload.addEventListener("click", async () => {
+  try {
+    const blob = await canvasBlob(drawPulseCard());
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `gerak-pulse-${new Date().toISOString().slice(0, 10)}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setStatus("Downloaded the 1200×675 PNG.", true);
+  } catch {
+    setStatus("Download failed — the browser could not make the image.", false);
+  }
+});
+
+btnCopyImg.addEventListener("click", async () => {
+  try {
+    const blob = await canvasBlob(drawPulseCard());
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    setStatus("Copied the card image — paste it where you want.", true);
+  } catch {
+    setStatus("Copy failed — the browser blocked the clipboard. Use Download PNG instead.", false);
+  }
+});
+
+btnCopyCaption.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(pulseCaption());
+    setStatus("Copied the caption.", true);
+  } catch {
+    setStatus("Copy failed — the browser blocked the clipboard.", false);
+  }
+});
 fetch("/api/briefs")
   .then((r) => r.json())
   .then((data) => {
     const live = data.source === "live" && !data.exampleData;
-    if (!live) return; // demo mode keeps the static fixture card
-    const scanTime = data.scanTime ?? null;
+    if (!live) {
+      // Demo mode: the static fixture card stays, but the clock and the
+      // card date show the current WIB time, not a frozen date.
+      const now = new Date().toISOString();
+      clock.textContent = fmtDateWib(now);
+      pulseDate.replaceChildren(
+        document.createTextNode(fmtDayWib(now)),
+        document.createElement("br"),
+        document.createTextNode(`${fmtTimeWib(now)} WIB · fixture sample`),
+        document.createElement("br"),
+      );
+      const tag = el("span", "", "Example data · not a live run");
+      tag.style.color = "#ffb547";
+      pulseDate.appendChild(tag);
+      return;
+    }
+    scanTime = data.scanTime ?? null;
     pills.replaceChildren();
     const home = el("a", "home", "← Home");
     home.href = "index.html";

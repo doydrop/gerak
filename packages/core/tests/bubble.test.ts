@@ -206,7 +206,7 @@ describe("bubble map fixture + page", () => {
     }
     const bySym = Object.fromEntries(tiles.map((t) => [t.symbol, t]));
     assert.equal(bySym.PIXEL.label, "New pool");
-    assert.equal(bySym.BONK.label, "Sector rotation");
+    assert.equal(bySym.BONK.label, "Unknown"); // category -2.1% is below the 3% sector bar
     assert.equal(bySym.PIXEL.priceUsd, 0.00412);
     assert.equal(bySym.BONK.priceUsd, 0.000018);
     assert.equal(bySym.ORBIT.priceUsd, 0.071);

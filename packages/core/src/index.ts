@@ -127,10 +127,10 @@ export const REBRIEF_MOVE_PCT = 20;
 export const MAX_BRIEFS_PER_POLL = 5;
 
 export const CAUSE_THRESHOLDS = {
-  // Category move needed for "Sector rotation". Spec §7 suggests 3%, but
-  // the approved v6 design labels BONK "Sector rotation" with its category
-  // at -2.1% — so the working default is 2%. One place to change it.
-  categoryMovePct: 2,
+  // Category move needed for "Sector rotation". Spec §7: 3%. BONK's
+  // category (Solana Meme, -2.1%) is below it, so BONK is Unknown.
+  // One place to change it.
+  categoryMovePct: 3,
   thinReserveUsd: 80_000,
   top10Pct: 45,
   oneSidedRatio: 0.7,
@@ -486,6 +486,23 @@ export function memoFingerprint(pack: EvidencePack): string {
   return `GERAK v1|${pack.event.symbol}|${pack.event.triggerWindow}|${fmtPct(
     pack.event.triggerChangePct,
   )}|${brief.confidence}|${hash}`;
+}
+
+/**
+ * Cap a memo at maxBytes UTF-8 bytes by dropping whole fields — never by
+ * cutting a field mid-way. The memo format is
+ * `GERAK v1|SYMBOL|WINDOW|PCT|CONFIDENCE|HASH`. Fields are dropped from
+ * just before the hash (confidence first, then pct, window, symbol); the
+ * version and the pack hash are always kept, so a capped memo is still
+ * identifiable. A normal memo is ~45 bytes and never triggers this.
+ */
+export function capMemo(memo: string, maxBytes = 120): string {
+  const byteLen = (s: string): number => Buffer.byteLength(s, "utf8");
+  let parts = memo.split("|");
+  while (byteLen(parts.join("|")) > maxBytes && parts.length > 2) {
+    parts.splice(parts.length - 2, 1);
+  }
+  return parts.join("|");
 }
 
 // ------------------------------------------------------------ fixture load

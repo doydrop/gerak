@@ -5,12 +5,23 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Live</title>
 <link rel="stylesheet" href="styles.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0710'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='%23ff4fd8' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E"/>
 <style>
 /* Live badge (no .pill.live in styles.css) + red % in the headline. */
 .pill.live{color:var(--cg);border-color:rgba(94,230,168,.45);background:rgba(94,230,168,.1)}
 .brief h1 em.dn{color:var(--dn)}
 .btn.copy{cursor:pointer}
 .map-err{padding:24px;font-size:12px;color:var(--muted)}
+/* Memo publish panel (the "Publish this brief on Solana" button). */
+.memo-panel{margin-top:14px;padding:14px 16px;border:1px solid rgba(255,139,230,.35);border-radius:12px;background:rgba(255,79,216,.06)}
+.memo-kicker{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.memo-text{display:block;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--text);word-break:break-all}
+.memo-line{margin-top:8px;font-size:12px;color:var(--muted)}
+.memo-bytes{margin-top:4px;font-size:11px;color:var(--faint)}
+.memo-note{margin-top:8px;font-size:12px;color:var(--muted)}
+.memo-status{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5}
+.memo-status a{color:var(--cg)}
+.memo-err{padding:8px;font-size:12px;color:#ff5c7a}
 </style>
 </head>
 <body class="app-page">
@@ -54,7 +65,7 @@
 
   </div>
   <footer class="foot">
-    <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
+    <div>Data provided by <a href="https://www.coingecko.com/en/api?utm_source=gerak"><b>CoinGecko</b></a> · On-chain data provided by <a href="https://www.geckoterminal.com/?utm_source=gerak"><b>GeckoTerminal</b></a></div>
     <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
@@ -67,6 +78,9 @@ const briefEl = document.getElementById("brief");
 const pills = document.getElementById("pills");
 const clock = document.getElementById("clock");
 const footMode = document.getElementById("footMode");
+// Demo mode: the clock shows the current WIB time (the live-mode
+// fetch below overwrites it with the scan time when live).
+clock.textContent = fmtDateWib(new Date().toISOString());
 
 function signedPct(n) {
   return (n < 0 ? "−" : "+") + Math.abs(n).toFixed(1) + "%";
@@ -157,6 +171,102 @@ async function copyText(text, btn) {
   setTimeout(() => { btn.textContent = "Copy draft"; }, 1500);
 }
 
+const MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+
+/**
+ * The memo preview / publish panel. On click it fetches the exact memo
+ * from /api/memo/:symbol and shows it. In demo mode that is all it does —
+ * it never connects a wallet. In live mode it also offers "Connect wallet
+ * & sign": the browser builds a legacy Transaction with exactly ONE
+ * instruction (the Memo program, the wallet as the only signer, no
+ * writable account) and the user signs it in their own wallet. The
+ * server never signs and holds no key.
+ */
+async function showMemoPanel(panel, b, live) {
+  panel.style.display = "block";
+  panel.replaceChildren(el("div", "memo-loading", "Loading the memo…"));
+  let memoData;
+  try {
+    const r = await fetch(`/api/memo/${encodeURIComponent(b.symbol)}`);
+    if (!r.ok) throw new Error(`memo ${r.status}`);
+    memoData = await r.json();
+  } catch {
+    panel.replaceChildren(el("div", "memo-err", "Could not load the memo. Try reloading the page."));
+    return;
+  }
+  panel.replaceChildren();
+  panel.append(el("div", "memo-kicker", "Memo to publish"));
+  panel.append(el("code", "memo-text", memoData.memo));
+  panel.append(el("div", "memo-line", "One instruction: Memo. No transfer, no token approval."));
+  panel.append(el("div", "memo-bytes", `${memoData.bytes} bytes · SPL Memo program`));
+  if (!live) {
+    panel.append(el("div", "memo-note", "Demo mode — this is a preview only. No wallet is connected and nothing is sent."));
+    return;
+  }
+  const sign = el("button", "btn go", "Connect wallet & sign");
+  sign.type = "button";
+  const status = el("div", "memo-status");
+  sign.addEventListener("click", async () => {
+    sign.disabled = true;
+    status.textContent = "Connecting to your wallet…";
+    try {
+      const provider = window.phantom?.solana ?? window.solana;
+      if (!provider) {
+        status.textContent = "No wallet found. Install Phantom (or another Solana wallet) and try again.";
+        sign.disabled = false;
+        return;
+      }
+      if (!provider.isConnected) await provider.connect();
+      const wallet = provider.publicKey;
+      if (!wallet) throw new Error("wallet has no public key");
+      status.textContent = "Fetching a fresh blockhash…";
+      const bhRes = await fetch("/api/solana/blockhash");
+      if (!bhRes.ok) throw new Error("blockhash fetch failed");
+      const bh = await bhRes.json();
+      status.textContent = "Building the transaction…";
+      const { Transaction, TransactionInstruction, PublicKey } = await import("./vendor/solana-web3.js");
+      const tx = new Transaction();
+      tx.feePayer = wallet;
+      tx.recentBlockhash = bh.blockhash;
+      tx.add(new TransactionInstruction({
+        programId: new PublicKey(MEMO_PROGRAM_ID),
+        keys: [{ pubkey: wallet, isSigner: true, isWritable: false }],
+        data: new TextEncoder().encode(memoData.memo),
+      }));
+      status.textContent = "Waiting for your signature in the wallet…";
+      const { signature } = await provider.signAndSendTransaction(tx);
+      const solscan = bh.cluster === "devnet"
+        ? `https://solscan.io/tx/${signature}?cluster=devnet`
+        : `https://solscan.io/tx/${signature}`;
+      status.replaceChildren(
+        document.createTextNode("Published. Signature: "),
+        el("code", "", signature),
+        document.createTextNode(" — "),
+      );
+      const link = el("a", "", "View on Solscan");
+      link.href = solscan;
+      link.target = "_blank";
+      link.rel = "noopener";
+      status.appendChild(link);
+      sign.textContent = "Published ✓";
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const code = err?.code;
+      if (code === 4001 || /user rejected/i.test(msg)) {
+        status.textContent = "You rejected the transaction in your wallet. Nothing was sent.";
+      } else if (/blockhash|expired/i.test(msg)) {
+        status.textContent = "The blockhash expired. Try again — a fresh one is fetched each time.";
+      } else if (/blockhash fetch failed|rpc|network|fetch/i.test(msg)) {
+        status.textContent = "The Solana RPC could not be reached. Try again in a moment.";
+      } else {
+        status.textContent = `Could not publish: ${msg}`;
+      }
+      sign.disabled = false;
+    }
+  });
+  panel.append(sign, status);
+}
+
 function renderBrief(b, live) {
   briefEl.replaceChildren();
   const kicker = el("div", "kicker", live ? "Live · selected brief" : "Live · selected brief · example data");
@@ -204,11 +314,19 @@ function renderBrief(b, live) {
   const copy = el("button", "btn cg copy", "Copy draft");
   copy.type = "button";
   copy.addEventListener("click", () => copyText(b.xDraft, copy));
-  const pub = el("span", "btn go", "Publish this brief on Solana");
-  const note = el("span", "note", "You sign the memo. Dry-run will not submit.");
+  const pub = el("button", "btn go", live ? "Publish this brief on Solana" : "Preview memo");
+  pub.type = "button";
+  pub.addEventListener("click", () => showMemoPanel(panel, b, live));
+  const note = el("span", "note", live
+    ? "You sign the memo in your wallet. Nothing is sent until you approve it."
+    : "Preview only — demo mode never connects a wallet or sends anything.");
   acts.append(copy, pub, note);
 
-  briefEl.append(kicker, h1, sub, chart, stats, tl, acts);
+  // The memo preview / publish panel (hidden until the button is clicked).
+  const panel = el("div", "memo-panel");
+  panel.style.display = "none";
+
+  briefEl.append(kicker, h1, sub, chart, stats, tl, acts, panel);
 }
 
 function renderFeed(briefs, live, scanTime) {

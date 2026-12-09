@@ -56,7 +56,8 @@ a{color:inherit}
 .foot a{color:var(--muted);text-decoration:none}
 .foot a:hover{color:var(--text)}
 .btn{font-size:11px;font-weight:700;padding:7px 11px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);text-decoration:none;display:inline-block;text-align:center;cursor:default}
-a.btn{cursor:pointer}
+a.btn,button.btn{cursor:pointer}
+button.btn{font-family:inherit}
 .btn.cg{border-color:rgba(94,230,168,.45);color:var(--cg)}
 .btn.go{background:linear-gradient(90deg,var(--sol-p),var(--sol-g));color:#fff;border:0}
 .btn.y{border-color:rgba(255,181,71,.45);color:var(--st-y)}

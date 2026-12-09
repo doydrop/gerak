@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Map</title>
 <link rel="stylesheet" href="styles.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0710'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='%23ff4fd8' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E"/>
 <style>
 /* Bubble map (v7). Chrome, palette and fonts are v6; only the map area
    changed from treemap tiles to bubbles. Positions come from bubble.js
@@ -67,6 +68,7 @@
 .tip.tip-bottom:before{left:50%;top:-6px;margin-left:-6px;margin-top:0;border:6px solid transparent;border-bottom-color:rgba(255,139,230,.4);border-top:0}
 .tip.tip-bottom:after{left:50%;top:-4px;margin-left:-5px;margin-top:0;border:5px solid transparent;border-bottom-color:rgba(22,14,28,.96);border-top:0}
 .tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.tip .chip{white-space:nowrap}
 .tip-name{font-family:Archivo,Inter,sans-serif;font-weight:800;font-size:14px;letter-spacing:-.02em;font-stretch:semi-expanded}
 .tip-px{font-family:Archivo,Inter,sans-serif;font-weight:800;font-size:18px;font-variant-numeric:tabular-nums;letter-spacing:-.03em;font-stretch:semi-expanded}
 .tip-sub{font-size:10px;color:var(--muted);margin-top:3px}
@@ -111,7 +113,7 @@
 
   </div>
   <footer class="foot">
-    <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
+    <div>Data provided by <a href="https://www.coingecko.com/en/api?utm_source=gerak"><b>CoinGecko</b></a> · On-chain data provided by <a href="https://www.geckoterminal.com/?utm_source=gerak"><b>GeckoTerminal</b></a></div>
     <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
@@ -121,6 +123,9 @@ import { packBubbles, visibleGroups, bubbleColors, logoSizeFor, metaFontFor, chi
 const stage = document.getElementById("stage");
 const pills = document.getElementById("pills");
 const clock = document.getElementById("clock");
+// Demo mode: the clock shows the current WIB time (the live-mode
+// fetch below overwrites it with the scan time when live).
+clock.textContent = fmtDateWib(new Date().toISOString());
 const footMode = document.getElementById("footMode");
 const mapSub = document.getElementById("mapSub");
 const legSet = document.getElementById("legSet");

@@ -194,11 +194,20 @@ describe("computeCauseLabel", () => {
     assert.equal(computeCauseLabel(p), "News");
   });
 
-  it("Sector rotation when the category moves the same way (>= 2%)", () => {
+  it("Sector rotation when the category moves the same way (>= 3%)", () => {
     const p = basePack();
     p.event.changesPct = { m5: 1, h1: 12, h6: 8, h24: 9 };
     p.categoryCg = { id: "solana-meme", name: "Solana Meme", marketCapChange24h: 3.0 };
     assert.equal(computeCauseLabel(p), "Sector rotation");
+  });
+
+  it("not sector rotation when the category moves only 2.1% (below the 3% bar)", () => {
+    // The BONK fixture case: Solana Meme -2.1% (24h) with a -16.2% move.
+    const p = basePack();
+    p.event.triggerChangePct = -16.2;
+    p.event.changesPct = { m5: -0.8, h1: -4.3, h6: -16.2, h24: -9.8 };
+    p.categoryCg = { id: "solana-meme", name: "Solana Meme", marketCapChange24h: -2.1 };
+    assert.equal(computeCauseLabel(p), "Unknown");
   });
 
   it("not sector rotation when the category moves the opposite way", () => {

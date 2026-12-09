@@ -22,7 +22,7 @@ describe("loadLivePackBriefs", () => {
     assert.equal(briefs[0].symbol, "PIXEL");
     assert.equal(briefs[0].label, "New pool");
     assert.equal(briefs[1].symbol, "BONK");
-    assert.equal(briefs[1].label, "Sector rotation");
+    assert.equal(briefs[1].label, "Unknown"); // category -2.1% is below the 3% sector bar
     // The brief shape carries what Live/Map/Ask need.
     assert.equal(briefs[0].detectedAtUtc, "2026-12-04T12:00:00Z");
     assert.equal(typeof briefs[0].liquidity.reserveUsd, "number");

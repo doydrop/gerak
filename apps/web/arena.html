@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=1440"/>
 <title>GERAK — Arena</title>
 <link rel="stylesheet" href="styles.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0710'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='%23ff4fd8' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E"/>
 </head>
 <body class="app-page">
 <div class="app">
@@ -52,7 +53,7 @@
         </div>
         <div class="hist" id="arenaHist">
           <div class="lab">Earlier rounds this session</div>
-          <div class="r"><span>1 · BONK −16.2% (6h)</span><span style="color:#5ee6a8;font-weight:700">Sector rotation · +10</span></div>
+          <div class="r"><span>1 · BONK −16.2% (6h)</span><span style="color:#5ee6a8;font-weight:700">Unknown · +10</span></div>
           <div class="r"><span>2 · ORBIT +22.0% (24h)</span><span style="color:#ff5c7a;font-weight:700">Guessed New pool · was Unknown · 0</span></div>
           <div class="r now"><span>3 · PIXEL +18.4% (1h)</span><span style="color:#5ee6a8;font-weight:700">New pool · +10</span></div>
         </div>
@@ -60,12 +61,10 @@
       <aside class="card board" id="arenaBoard">
         <div class="hd"><h2>Local leaderboard</h2><span>this browser</span></div>
         <div style="font-size:11px;color:var(--faint)">Your score</div>
-        <div class="you" id="arenaScore">40 pts</div>
-        <div style="font-size:12px;color:var(--muted)" id="arenaScoreLine">3 correct · 1 miss · streak 2</div>
+        <div class="you" id="arenaScore">0 pts</div>
+        <div style="font-size:12px;color:var(--muted)" id="arenaScoreLine">0 correct · 0 miss · streak 0</div>
         <div class="lb" id="arenaLb">
-          <div><span>1  POCONG</span><b>40</b></div>
-          <div><span>2  Guest</span><b>20</b></div>
-          <div><span>3  Demo</span><b>10</b></div>
+          <div>No score yet — play a round.</div>
         </div>
         <div class="warn">No money, no bets, no prizes. Points stay in local storage on this machine. GERAK never asks you to sign a wallet in Arena.</div>
       </aside>
@@ -73,7 +72,7 @@
 
   </div>
   <footer class="foot">
-    <div>Data provided by <b>CoinGecko</b> · On-chain data provided by <b>GeckoTerminal</b></div>
+    <div>Data provided by <a href="https://www.coingecko.com/en/api?utm_source=gerak"><b>CoinGecko</b></a> · On-chain data provided by <a href="https://www.geckoterminal.com/?utm_source=gerak"><b>GeckoTerminal</b></a></div>
     <div id="footMode">GERAK · Long Tail · AI Agents</div>
   </footer>
 </div>
@@ -160,6 +159,8 @@ let briefs = [];
 let round = 0;
 let played = []; // { symbol, changePct, window, guess, label } in order
 let score = loadScore();
+// "live scan" in --live, "fixture sample" in demo mode.
+let modeLabel = "fixture sample";
 
 function renderHist() {
   histEl.replaceChildren();
@@ -178,7 +179,7 @@ function renderHist() {
 
 function renderRound() {
   const b = briefs[round];
-  kicker.textContent = `GERAK Arena · round ${round + 1} of ${briefs.length} · live scan`;
+  kicker.textContent = `GERAK Arena · round ${round + 1} of ${briefs.length} · ${modeLabel}`;
   q.replaceChildren();
   q.append(document.createTextNode("Why did "));
   const sym = el("span", "", b.symbol);
@@ -244,10 +245,14 @@ function guess(choice) {
   renderHist();
 }
 
-function renderEmpty(scanTime) {
-  kicker.textContent = "GERAK Arena · live scan";
+function renderEmpty(scanTime, live) {
+  kicker.textContent = `GERAK Arena · ${modeLabel}`;
   q.replaceChildren();
-  q.append(document.createTextNode(scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live."));
+  q.append(document.createTextNode(
+    live
+      ? (scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.")
+      : "No fixture briefs.",
+  ));
   meta.replaceChildren();
   choicesEl.replaceChildren();
   revealEl.replaceChildren();
@@ -258,18 +263,26 @@ fetch("/api/briefs")
   .then((r) => r.json())
   .then((data) => {
     const live = data.source === "live" && !data.exampleData;
-    if (!live) return; // demo mode keeps the static fixture rounds
     const scanTime = data.scanTime ?? null;
-    pills.replaceChildren();
-    const home = el("a", "home", "← Home");
-    home.href = "index.html";
-    pills.append(home, el("span", "pill live", "LIVE"));
-    if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
-    clock.textContent = fmtDateWib(scanTime);
-    footMode.textContent = "GERAK · Long Tail · AI Agents";
+    modeLabel = live ? "live scan" : "fixture sample";
+    if (live) {
+      pills.replaceChildren();
+      const home = el("a", "home", "← Home");
+      home.href = "index.html";
+      pills.append(home, el("span", "pill live", "LIVE"));
+      if (scanTime) pills.append(el("span", "pill", `Scan ${fmtTimeWib(scanTime)} WIB`));
+      clock.textContent = fmtDateWib(scanTime);
+      footMode.textContent = "GERAK · Long Tail · AI Agents";
+    } else {
+      // Demo mode: the clock shows the current WIB time, not a frozen date.
+      clock.textContent = fmtDateWib(new Date().toISOString());
+    }
+    // Demo mode plays the same rounds from the fixture briefs (labeled
+    // "fixture sample"). The score is the real local score, never the
+    // fake POCONG / Guest / Demo rows that used to be hardcoded here.
     briefs = (data.briefs ?? []).slice(0, 5);
     renderScore(score);
-    if (briefs.length === 0) { renderEmpty(scanTime); return; }
+    if (briefs.length === 0) { renderEmpty(scanTime, live); return; }
     renderRound();
   })
   .catch(() => { /* leave the static fixture rounds on a failed fetch */ });
