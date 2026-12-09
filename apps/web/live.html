@@ -236,7 +236,7 @@ async function showMemoPanel(panel, b, live) {
   panel.replaceChildren();
   panel.append(el("div", "memo-kicker", "Memo to publish"));
   panel.append(el("code", "memo-text", memoData.memo));
-  panel.append(el("div", "memo-line", "One instruction: Memo. No transfer, no token approval."));
+  panel.append(el("div", "memo-line", "GERAK builds one instruction, an SPL Memo. Phantom may add its own Compute Budget fee instruction. No transfer, no token approval."));
   panel.append(el("div", "memo-bytes", `${memoData.bytes} bytes · SPL Memo program`));
   if (!live) {
     panel.append(el("div", "memo-note", "Demo mode — this is a preview only. No wallet is connected and nothing is sent."));
