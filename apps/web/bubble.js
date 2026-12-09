@@ -224,6 +224,83 @@ export function resolveCollisions(placed, rect, gap = BUBBLE_GAP_PX) {
 }
 
 /**
+ * Free corners of a rect for one bubble (its disk + caption). A corner is
+ * free when the bubble placed there clears every other bubble by the gap.
+ * Corners are tried farthest-first from the bubble's current spot, so a
+ * small bubble pushed out of a big one lands as far away as possible.
+ * Returns { x, y } or null when the bubble fits in no corner.
+ */
+export function freeCornerPos(c, others, rect) {
+  const half = Math.max(c.r, c.extraSide ?? 0);
+  const eb = c.extraBottom ?? 0;
+  const corners = [
+    { x: rect.x + half, y: rect.y + c.r },
+    { x: rect.x + rect.w - half, y: rect.y + c.r },
+    { x: rect.x + half, y: rect.y + rect.h - c.r - eb },
+    { x: rect.x + rect.w - half, y: rect.y + rect.h - c.r - eb },
+  ];
+  corners.sort((a, b) => dist(b.x, b.y, c.x, c.y) - dist(a.x, a.y, c.x, c.y));
+  for (const p of corners) {
+    const cand = { ...c, x: p.x, y: p.y };
+    let ok = true;
+    for (const o of others) {
+      if (footprintGap(cand, o) < BUBBLE_GAP_PX - 1e-9) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return p;
+  }
+  return null;
+}
+
+/**
+ * Last-resort guarantee: no two bubbles overlap. packCircles +
+ * resolveCollisions already enforce the gap, so this is defense in depth
+ * for a live sector with an extreme size range — a small bubble must never
+ * sit on top of a big one. If a pair still overlaps, the smaller bubble is
+ * pushed to the freest corner of the pad. The list is returned in the input
+ * order and never shortened (a bubble with no free corner stays where it
+ * is — that path is unreachable on a successful pack, which already fits).
+ * Deterministic: pairs are scanned in input order, largest first.
+ */
+export function separateOverlaps(placed, rect) {
+  // Work on copies that carry their original index, so the caller can map
+  // the kept bubbles back to their tiles.
+  const list = placed.map((c, idx) => ({ ...c, idx }));
+  for (let round = 0; round < 10; round++) {
+    let worst = null;
+    let worstGap = 0;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const g = footprintGap(list[i], list[j]);
+        if (g < -1e-9 && g < worstGap) {
+          worstGap = g;
+          worst = [i, j];
+        }
+      }
+    }
+    if (!worst) return list;
+    const [i, j] = worst;
+    const a = list[i];
+    const b = list[j];
+    // The smaller bubble moves (ties: the later one). The big one stays.
+    const small = a.r <= b.r ? a : b;
+    const others = list.filter((c) => c !== small);
+    const corner = freeCornerPos(small, others, rect);
+    if (corner) {
+      small.x = corner.x;
+      small.y = corner.y;
+    } else {
+      // No free corner: leave it (unreachable on a successful pack) and
+      // stop, so the list is never shortened and the order never changes.
+      return list;
+    }
+  }
+  return list;
+}
+
+/**
  * Pack circles inside a rect. items: [{ r, extraBottom?, extraSide? }] —
  * extraBottom is the space a tiny bubble's caption needs below it,
  * extraSide is half the caption's width (the caption is wider than the
@@ -381,9 +458,10 @@ export function packCircles(items, rect) {
  */
 export function packBubbles(tiles, pad) {
   // The inner rect is inset 12px from the pad on the sides and bottom
-  // (28px on top for the header): every bubble — including the largest —
-  // keeps 12px clear of the pad edge, so nothing is ever clipped by it.
-  const rect = { x: pad.x + 12, y: pad.y + 28, w: pad.w - 24, h: pad.h - 40 };
+  // (34px on top for the header, which wraps to 2 lines for a long sector
+  // name): every bubble — including the largest — keeps 12px clear of the
+  // pad edge, so nothing is ever clipped by it.
+  const rect = { x: pad.x + 12, y: pad.y + 34, w: pad.w - 24, h: pad.h - 46 };
   for (let scale = 1; scale >= 0.4; scale -= 0.1) {
     const items = tiles.map((t) => {
       // Cap the base diameter to the pad, then scale: a huge bubble shrinks
@@ -441,13 +519,19 @@ export function packBubbles(tiles, pad) {
         c.y += dy;
       }
     }
-    return withBottom.map((p, i) => ({
+    // Last-resort guarantee (defense in depth — the packer + the collision
+    // pass already enforce the gap): a small bubble never sits on top of a
+    // big one. An overlap here is pushed to a free corner.
+    // separateOverlaps carries each bubble's original index, so the result
+    // maps back to its tile.
+    const separated = separateOverlaps(withBottom, rect);
+    return separated.map((p) => ({
       x: p.x,
       y: p.y,
-      d: items[i].d,
-      tiny: items[i].d < TINY_MAX_D,
+      d: items[p.idx].d,
+      tiny: items[p.idx].d < TINY_MAX_D,
       // The tooltip blocker needs the real caption width for tiny bubbles.
-      ...(items[i].d < TINY_MAX_D ? { capHalf: items[i].extraSide } : {}),
+      ...(items[p.idx].d < TINY_MAX_D ? { capHalf: items[p.idx].extraSide } : {}),
     }));
   }
   return null;

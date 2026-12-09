@@ -54,6 +54,12 @@ export interface PlacedCircle {
 export function edgeGap(a: PlacedCircle, b: PlacedCircle): number;
 export function footprintGap(a: PlacedCircle, b: PlacedCircle): number;
 export function resolveCollisions(placed: PlacedCircle[], rect: PadRect, gap?: number): boolean;
+export function freeCornerPos(
+  c: PlacedCircle,
+  others: PlacedCircle[],
+  rect: PadRect,
+): { x: number; y: number } | null;
+export function separateOverlaps(placed: PlacedCircle[], rect: PadRect): (PlacedCircle & { idx: number })[];
 export function packCircles(items: PackItem[], rect: PadRect): PlacedCircle[] | null;
 
 export interface Rect {

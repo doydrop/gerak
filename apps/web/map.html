@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=1440"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>GERAK — Map</title>
 <link rel="stylesheet" href="styles.css"/>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0710'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='%23ff4fd8' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E"/>
@@ -13,6 +13,7 @@
    only the visual reference. */
 .bmap{padding:10px 12px;display:flex;flex-direction:column;min-height:0}
 .stage{flex:1;position:relative;min-height:0;overflow:hidden}
+.scaler{position:absolute;left:0;top:0;transform-origin:top left}
 .stage .grp{position:absolute;margin:0}
 .stage .grp .gl{position:relative;z-index:1}
 .bubble{
@@ -100,7 +101,7 @@
     <div class="mapwrap">
       <section class="card bmap">
         <div class="hd"><h2>GERAK Map</h2><span id="mapSub">Size = 24h volume · Color = % change · CoinGecko categories · fixture sample</span></div>
-        <div class="stage" id="stage"></div>
+        <div class="stage" id="stage"><div class="scaler" id="scaler"></div></div>
       </section>
       <aside class="card side">
         <div class="hd"><h2>Legend</h2><span id="legSet">Example set</span></div>
@@ -121,6 +122,11 @@
 import { packBubbles, visibleGroups, bubbleColors, logoSizeFor, metaFontFor, chipClassFor, fmtUsd, fmtPrice, padRect, PAD_RECTS, STAGE_W, STAGE_H, placeTooltip, layoutPads } from "./bubble.js";
 
 const stage = document.getElementById("stage");
+const scaler = document.getElementById("scaler");
+// The stage's content is laid out in fixed stage coordinates (STAGE_W wide).
+// When the viewport is narrower than that, the whole stage scales down to
+// fit instead of clipping — no horizontal scroll, and the map stays whole.
+// fitStage runs after render and on resize.
 const pills = document.getElementById("pills");
 const clock = document.getElementById("clock");
 // Demo mode: the clock shows the current WIB time (the live-mode
@@ -151,6 +157,24 @@ function fmtDateWib(iso) {
     hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date(iso)) + " WIB";
 }
+
+function fitStage(stageH) {
+  const w = stage.clientWidth || STAGE_W;
+  const s = Math.min(1, w / STAGE_W);
+  scaler.style.width = STAGE_W + "px";
+  scaler.style.height = stageH + "px";
+  scaler.style.transform = `scale(${s})`;
+  // min-height, not height: the stage is flex:1, so at wide screens it
+  // fills the card; at narrow screens (stacked panels, content-sized
+  // grid) this floor is what keeps the map from collapsing to nothing.
+  stage.style.minHeight = Math.round(stageH * s) + "px";
+  stage.dataset.stageH = String(stageH);
+}
+
+window.addEventListener("resize", () => {
+  const h = Number(stage.dataset.stageH ?? STAGE_H);
+  if (scaler.children.length) fitStage(h);
+});
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -281,7 +305,8 @@ function render(data) {
     const empty = document.createElement("div");
     empty.className = "map-err";
     empty.textContent = scanTime ? "No sharp moves in the latest scan." : "No scan yet. Run pnpm scan --live.";
-    stage.appendChild(empty);
+    scaler.appendChild(empty);
+    fitStage(120);
     return;
   }
 
@@ -301,7 +326,6 @@ function render(data) {
   if (!live) {
     stageH = Math.max(STAGE_H, ...pads.map((p) => p.y + p.h + 12));
   }
-  stage.style.height = stageH + "px";
 
   // Pass 1: pack every group against its pad. A group that cannot pack
   // must not leave an empty pad on screen — it is dropped, and in live
@@ -328,6 +352,9 @@ function render(data) {
     gl.className = "gl";
     const name = document.createElement("span");
     name.textContent = g.name;
+    // Full name on hover: the header wraps to 2 lines, so a long category
+    // is never truncated to an ellipsis without a way to read it.
+    name.title = g.name;
     const sector = document.createElement("span");
     sector.textContent = g.sectorChange24h != null
       ? `sector ${signedPct(g.sectorChange24h)} (24h) [2]`
@@ -337,14 +364,15 @@ function render(data) {
     // are a chip in the header — never bubbles, so no label can overlap.
     if (more > 0) gl.append(el("span", "chip low", `+${more} more`));
     padEl.appendChild(gl);
-    stage.appendChild(padEl);
+    scaler.appendChild(padEl);
     tiles.forEach((t, i) => allPlaced.push({ tile: t, pos: placed[i] }));
   }
   for (const item of allPlaced) {
     const others = allPlaced.filter((x) => x !== item).map((x) => x.pos);
     const tipPos = placeTooltip(item.pos, others, { w: STAGE_W, h: stageH });
-    stage.appendChild(makeBubble(item.tile, item.pos, tipPos));
+    scaler.appendChild(makeBubble(item.tile, item.pos, tipPos));
   }
+  fitStage(stageH);
 }
 
 fetch("/api/map")
@@ -354,7 +382,8 @@ fetch("/api/map")
     const err = document.createElement("div");
     err.className = "map-err";
     err.textContent = "Map failed to load. Try reloading the page.";
-    stage.appendChild(err);
+    scaler.appendChild(err);
+    fitStage(120);
   });
 </script>
 </body>

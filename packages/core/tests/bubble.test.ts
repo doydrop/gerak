@@ -28,6 +28,8 @@ import {
   edgeGap,
   footprintGap,
   resolveCollisions,
+  separateOverlaps,
+  freeCornerPos,
   logoRect,
   labelRect,
   placeTooltip,
@@ -611,5 +613,84 @@ describe("Onchain cap (top 8 by 24h volume + '+N more')", () => {
         assert.ok(g >= BUBBLE_GAP_PX - 1e-6, `footprints ${i} and ${j} too close (gap=${g.toFixed(1)})`);
       }
     }
+  });
+});
+
+describe("small bubbles never overlap big ones (live-scan review, 9 Dec)", () => {
+  it("crowded live sector: 1 huge + 7 tiny in a small live pad, no overlap", () => {
+    // A live scan packs many groups into small pads (layoutPads). The
+    // sector that showed the overlap had one huge bubble and several small
+    // ones; none of the small ones may sit on top of the big one.
+    const names = ["Solana Meme", "AI", "DeFi", "RWA", "Onchain, unlisted", "Gaming", "DePIN", "Infra", "LST", "Meme 2", "AI 2", "DeFi 2"];
+    const pads = layoutPads(names, STAGE_W, STAGE_H);
+    const tiles = [
+      { symbol: "BIG", volumeUsdH24: 2_000_000 },
+      { symbol: "A", volumeUsdH24: 60_000 },
+      { symbol: "B", volumeUsdH24: 55_000 },
+      { symbol: "C", volumeUsdH24: 50_000 },
+      { symbol: "D", volumeUsdH24: 45_000 },
+      { symbol: "E", volumeUsdH24: 40_000 },
+      { symbol: "F", volumeUsdH24: 35_000 },
+      { symbol: "G", volumeUsdH24: 30_000 },
+    ];
+    for (const pad of pads) {
+      const placed = packBubbles(tiles, pad);
+      if (!placed) continue; // a pad too small to fit drops the group, never overlaps
+      assert.equal(placed.length, tiles.length, "no bubble dropped on a packable pad");
+      const footprints = placed.map((b) => ({
+        x: b.x,
+        y: b.y,
+        r: b.d / 2,
+        extraBottom: b.tiny ? CAPTION_PX : 0,
+        extraSide: b.tiny ? (b.capHalf ?? 0) : 0,
+      }));
+      for (let i = 0; i < footprints.length; i++) {
+        for (let j = i + 1; j < footprints.length; j++) {
+          const g = footprintGap(footprints[i], footprints[j]);
+          assert.ok(g >= BUBBLE_GAP_PX - 1e-6, `pad ${Math.round(pad.w)}x${Math.round(pad.h)}: footprints ${i} and ${j} too close (gap=${g.toFixed(1)})`);
+        }
+      }
+      // The big bubble (largest diameter) is never covered by a small one.
+      const big = placed.reduce((m, b) => (b.d > m.d ? b : m), placed[0]);
+      for (const b of placed) {
+        if (b === big) continue;
+        const d = Math.hypot(b.x - big.x, b.y - big.y);
+        assert.ok(d >= big.d / 2 + b.d / 2 - 1e-6, `small bubble overlaps the big one (d=${d.toFixed(1)})`);
+      }
+    }
+  });
+
+  it("separateOverlaps pushes a small bubble off a big one to a free corner", () => {
+    const rect = { x: 0, y: 0, w: 300, h: 200 };
+    const big = { x: 150, y: 100, r: 80, extraBottom: 0, extraSide: 0 };
+    const small = { x: 150, y: 100, r: 15, extraBottom: 28, extraSide: 25 };
+    assert.ok(footprintGap(big, small) < 0, "the fixture really overlaps");
+    const out = separateOverlaps([big, small], rect);
+    assert.equal(out.length, 2, "nothing is dropped");
+    assert.equal(out[0].x, 150, "the big bubble stays put");
+    assert.equal(out[0].y, 100);
+    assert.ok(footprintGap(out[0], out[1]) >= BUBBLE_GAP_PX - 1e-6, "the small bubble no longer overlaps");
+    // The small bubble went to a corner of the pad, not the middle.
+    const inCorner =
+      (out[1].x <= rect.x + 40 || out[1].x >= rect.x + rect.w - 40) &&
+      (out[1].y <= rect.y + 40 || out[1].y >= rect.y + rect.h - 40);
+    assert.ok(inCorner, `small bubble pushed to a corner, got (${out[1].x}, ${out[1].y})`);
+  });
+
+  it("freeCornerPos returns a corner that clears every other bubble", () => {
+    const rect = { x: 0, y: 0, w: 300, h: 200 };
+    const big = { x: 150, y: 100, r: 80, extraBottom: 0, extraSide: 0 };
+    const small = { x: 150, y: 100, r: 15, extraBottom: 28, extraSide: 25 };
+    const corner = freeCornerPos(small, [big], rect);
+    assert.ok(corner, "a corner is free");
+    assert.ok(footprintGap({ ...small, ...corner }, big) >= BUBBLE_GAP_PX - 1e-6, "the corner clears the big bubble");
+  });
+
+  it("sector title: full name in a title attribute, wraps to 2 lines", () => {
+    const html = readFileSync(resolve("apps", "web", "map.html"), "utf-8");
+    assert.ok(html.includes("name.title = g.name"), "map.html sets the full name as a title attribute");
+    const css = readFileSync(resolve("apps", "web", "styles.css"), "utf-8");
+    assert.ok(css.includes("-webkit-line-clamp:2"), "sector name clamps to 2 lines");
+    assert.ok(!/\.grp \.gl span:first-child\{[^}]*text-overflow:ellipsis/.test(css), "no more single-line ellipsis truncation");
   });
 });

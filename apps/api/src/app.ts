@@ -134,19 +134,37 @@ export function createHandler(opts: AppOptions): (req: IncomingMessage, res: Ser
   }
 
   function livePulse() {
-    const rows = [...opts.getLiveState().packs]
-      .sort((a, b) => Math.abs(b.event.triggerChangePct) - Math.abs(a.event.triggerChangePct))
-      .slice(0, 5)
-      .map((p) => {
-        const b = renderBriefTemplate(p);
-        return {
-          symbol: p.event.symbol,
-          changePct: p.event.triggerChangePct,
-          window: p.event.triggerWindow,
-          label: b.label,
-          why: `${b.label} · ${b.confidence} confidence`,
-        };
-      });
+    // One row per token (by mint, highest-liquidity pool wins) — the
+    // scanner builds one pack per pool, so without this a token with 3
+    // pools shows up 3 times. A symbol shared by two mints gets a short
+    // mint suffix ("Jesus · 7xKX…").
+    const byMint = new Map<string, EvidencePack>();
+    for (const p of opts.getLiveState().packs) {
+      const prev = byMint.get(p.event.mint);
+      const liq = (x: EvidencePack) =>
+        Number.isFinite(x.liquidity.reserveUsd) ? x.liquidity.reserveUsd : x.liquidity.volumeUsdH24 ?? 0;
+      if (!prev || liq(p) > liq(prev)) byMint.set(p.event.mint, p);
+    }
+    const deduped = [...byMint.values()].sort(
+      (a, b) => Math.abs(b.event.triggerChangePct) - Math.abs(a.event.triggerChangePct),
+    );
+    const top = deduped.slice(0, 5);
+    const mintsBySymbol = new Map<string, Set<string>>();
+    for (const p of top) {
+      if (!mintsBySymbol.has(p.event.symbol)) mintsBySymbol.set(p.event.symbol, new Set());
+      mintsBySymbol.get(p.event.symbol)!.add(p.event.mint);
+    }
+    const rows = top.map((p) => {
+      const b = renderBriefTemplate(p);
+      const shared = (mintsBySymbol.get(p.event.symbol)?.size ?? 0) > 1;
+      return {
+        symbol: shared ? `${p.event.symbol} · ${p.event.mint.slice(0, 4)}…` : p.event.symbol,
+        changePct: p.event.triggerChangePct,
+        window: p.event.triggerWindow,
+        label: b.label,
+        why: `${b.label} · ${b.confidence} confidence`,
+      };
+    });
     return {
       dateWib: formatWib(new Date()),
       fixture: false,

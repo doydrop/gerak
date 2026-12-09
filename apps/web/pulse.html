@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=1440"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>GERAK — Pulse</title>
 <link rel="stylesheet" href="styles.css"/>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0710'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='bold' fill='%23ff4fd8' text-anchor='middle'%3EG%3C/text%3E%3C/svg%3E"/>
@@ -73,6 +73,7 @@
   </footer>
 </div>
 <script type="module">
+import { dedupePulseRows } from "./pulse-rows.js";
 // Pulse in --live renders the top-5 card from /api/briefs (the latest
 // scan's packs): movers, cause labels, sector %, cited sources. Demo mode
 // keeps the static fixture card below. Empty slots stay empty.
@@ -151,11 +152,13 @@ function pulseWhy(b) {
 
 function renderRows(briefs) {
   pulseRows.replaceChildren();
-  const top = [...briefs].sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct)).slice(0, 5);
+  // One row per token (by mint, highest-liquidity pool wins); a symbol
+  // shared by two mints gets a short mint suffix (see pulse-rows.js).
+  const top = dedupePulseRows(briefs, 5);
   for (const b of top) {
     const { why, cites } = pulseWhy(b);
     const row = el("div", "prow");
-    row.append(el("div", "tk", b.symbol));
+    row.append(el("div", "tk", b.displaySymbol ?? b.symbol));
     row.append(el("div", b.changePct >= 0 ? "pc up" : "pc dn", signedPct(b.changePct)));
     row.append(el("div", "why", why));
     row.append(el("div", "fn", `${b.window} ${cites}`));
@@ -303,12 +306,20 @@ function drawPulseCard() {
       ctx.fillStyle = "#f5f0f7";
       ctx.font = "800 21px Archivo, Inter, sans-serif";
       ctx.fillText(r.symbol, 48, y + 47);
+      // The % column is fixed-width and right-aligned (fits "+9999.9%" at
+      // 21px, ~106px), with a 24px gap before the cause text — same as the
+      // page rows. A long display symbol ("Jesus · 7xKX…") pushes the
+      // column right instead of overlapping it.
+      const symW = ctx.measureText(r.symbol).width;
+      const pctRight = Math.max(48 + symW + 16 + 112, 280);
       ctx.fillStyle = r.up ? "#5ee6a8" : "#ff5c7a";
       ctx.font = "800 21px Archivo, Inter, sans-serif";
-      ctx.fillText(r.change, 168, y + 47);
+      ctx.textAlign = "right";
+      ctx.fillText(r.change, pctRight, y + 47);
+      ctx.textAlign = "left";
       ctx.fillStyle = "#d9cfe2";
       ctx.font = "16px Inter, sans-serif";
-      ctx.fillText(r.why.slice(0, 78), 288, y + 47);
+      ctx.fillText(r.why.slice(0, 78), pctRight + 24, y + 47);
       ctx.fillStyle = "#ff8be6";
       ctx.font = "13px Inter, sans-serif";
       ctx.textAlign = "right";
